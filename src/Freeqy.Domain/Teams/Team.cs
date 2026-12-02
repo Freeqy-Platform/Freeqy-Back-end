@@ -20,16 +20,20 @@ public enum TeamVisibility
 
 public sealed record TeamInvitationCreated(Guid TeamId, Guid InvitationId, Guid InviteeId, Guid InvitedById) : IDomainEvent;
 
-public sealed record TeamMemberJoined(Guid TeamId, Guid UserId) : IDomainEvent;
+/// <summary>The user accepted <paramref name="InvitationId"/>, sent by <paramref name="InvitedById"/>.</summary>
+public sealed record TeamMemberJoined(Guid TeamId, Guid UserId, Guid InvitationId, Guid InvitedById) : IDomainEvent;
+
+public sealed record TeamInvitationDeclined(Guid TeamId, Guid InvitationId, Guid InviteeId, Guid InvitedById) : IDomainEvent;
 
 public sealed record TeamCreated(Guid TeamId) : IDomainEvent;
 
-/// <summary>The user left or was removed.</summary>
-public sealed record TeamMemberLeft(Guid TeamId, Guid UserId) : IDomainEvent;
+/// <summary>The user left (<paramref name="RemovedById"/> is null) or was removed by someone else.</summary>
+public sealed record TeamMemberLeft(Guid TeamId, Guid UserId, Guid? RemovedById = null) : IDomainEvent;
 
-public sealed record TeamMemberRoleChanged(Guid TeamId, Guid UserId, TeamRole Role) : IDomainEvent;
+public sealed record TeamMemberRoleChanged(Guid TeamId, Guid UserId, TeamRole Role, Guid ChangedById) : IDomainEvent;
 
-public sealed record TeamDeleted(Guid TeamId) : IDomainEvent;
+/// <summary><paramref name="MemberIds"/>: the members at deletion time (their memberships are removed with the team).</summary>
+public sealed record TeamDeleted(Guid TeamId, Guid DeletedById, IReadOnlyList<Guid> MemberIds) : IDomainEvent;
 
 /// <summary>
 /// A lasting group of users that can own projects. Rules:
@@ -145,7 +149,7 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
 
         invitation.Respond(InvitationStatus.Accepted, now);
         _members.Add(TeamMember.Create(Id, userId, invitation.Role, now));
-        Raise(new TeamMemberJoined(Id, userId));
+        Raise(new TeamMemberJoined(Id, userId, invitation.Id, invitation.InvitedById));
 
         return Result.Success();
     }
@@ -160,6 +164,7 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
             return TeamErrors.InvitationNotPending;
 
         invitation.Respond(InvitationStatus.Declined, now);
+        Raise(new TeamInvitationDeclined(Id, invitation.Id, userId, invitation.InvitedById));
         return Result.Success();
     }
 
@@ -196,7 +201,7 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
             return TeamErrors.InvalidRole;
 
         member.ChangeRole(role);
-        Raise(new TeamMemberRoleChanged(Id, memberId, role));
+        Raise(new TeamMemberRoleChanged(Id, memberId, role, actorId));
         return Result.Success();
     }
 
@@ -216,8 +221,8 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
 
         current.ChangeRole(TeamRole.Admin);
         next.ChangeRole(TeamRole.Owner);
-        Raise(new TeamMemberRoleChanged(Id, actorId, TeamRole.Admin));
-        Raise(new TeamMemberRoleChanged(Id, newOwnerId, TeamRole.Owner));
+        Raise(new TeamMemberRoleChanged(Id, actorId, TeamRole.Admin, actorId));
+        Raise(new TeamMemberRoleChanged(Id, newOwnerId, TeamRole.Owner, actorId));
         return Result.Success();
     }
 
@@ -240,7 +245,7 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
             return TeamErrors.NotAllowed;
 
         _members.Remove(member);
-        Raise(new TeamMemberLeft(Id, memberId));
+        Raise(new TeamMemberLeft(Id, memberId, actorId));
         return Result.Success();
     }
 
@@ -264,7 +269,7 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
             return TeamErrors.NotAllowed;
 
         // The persistence layer turns the delete into a soft delete
-        Raise(new TeamDeleted(Id));
+        Raise(new TeamDeleted(Id, actorId, _members.Select(m => m.UserId).ToList()));
         return Result.Success();
     }
 

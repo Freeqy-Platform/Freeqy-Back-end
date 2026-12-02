@@ -1,5 +1,6 @@
 using Freeqy.Domain.Catalog;
 using Freeqy.Domain.Messaging;
+using Freeqy.Domain.Notifications;
 using Freeqy.Domain.Projects;
 using Freeqy.Domain.Teams;
 using Freeqy.Domain.Users;
@@ -34,6 +35,9 @@ public interface IApplicationDbContext
     DbSet<Conversation> Conversations { get; }
     DbSet<ConversationParticipant> ConversationParticipants { get; }
     DbSet<Message> Messages { get; }
+
+    DbSet<Notification> Notifications { get; }
+    DbSet<NotificationPreference> NotificationPreferences { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

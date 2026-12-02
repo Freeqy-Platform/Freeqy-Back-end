@@ -1,0 +1,267 @@
+using Freeqy.Application.Abstractions.Data;
+using Freeqy.Domain.Messaging;
+using Freeqy.Domain.Notifications;
+using Freeqy.Domain.Projects;
+using Freeqy.Domain.Teams;
+using Mediator;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+
+namespace Freeqy.Application.Features.Notifications;
+
+/// <summary>
+/// Turns saved domain events into notifications. A failure is logged, not thrown: the change that raised the event
+/// is already committed, and a missing notification must not turn it into an error.
+/// </summary>
+public sealed class NotificationEventsHandler(
+    IApplicationDbContext db,
+    NotificationDispatcher dispatcher,
+    TimeProvider timeProvider,
+    ILogger<NotificationEventsHandler> logger) :
+    INotificationHandler<TeamInvitationCreated>,
+    INotificationHandler<TeamInvitationDeclined>,
+    INotificationHandler<TeamMemberJoined>,
+    INotificationHandler<TeamMemberLeft>,
+    INotificationHandler<TeamMemberRoleChanged>,
+    INotificationHandler<TeamDeleted>,
+    INotificationHandler<ProjectInvitationCreated>,
+    INotificationHandler<ProjectInvitationDeclined>,
+    INotificationHandler<ProjectMemberJoined>,
+    INotificationHandler<ProjectMemberLeft>,
+    INotificationHandler<ProjectMemberRoleChanged>,
+    INotificationHandler<ProjectMovedToTeam>,
+    INotificationHandler<ProjectDeleted>,
+    INotificationHandler<MessagePosted>,
+    INotificationHandler<ConversationRead>
+{
+    // ---------- Teams ----------
+
+    public ValueTask Handle(TeamInvitationCreated e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        var (inviter, team) = (await NameOfUser(e.InvitedById, ct), await NameOfTeam(e.TeamId, ct));
+        await dispatcher.SendAsync([e.InviteeId], new NotificationContent(
+            NotificationType.TeamInvitationReceived, "Team invitation", $"{inviter} invited you to join the team {team}.",
+            ActorId: e.InvitedById, TeamId: e.TeamId, InvitationId: e.InvitationId), ct);
+    }, cancellationToken);
+
+    public ValueTask Handle(TeamInvitationDeclined e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        var (invitee, team) = (await NameOfUser(e.InviteeId, ct), await NameOfTeam(e.TeamId, ct));
+        await dispatcher.SendAsync([e.InvitedById], new NotificationContent(
+            NotificationType.InvitationDeclined, "Invitation declined", $"{invitee} declined your invitation to the team {team}.",
+            ActorId: e.InviteeId, TeamId: e.TeamId, InvitationId: e.InvitationId), ct);
+    }, cancellationToken);
+
+    /// <summary>The inviter hears that the invitation was accepted; the other managers that someone joined.</summary>
+    public ValueTask Handle(TeamMemberJoined e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        var (member, team) = (await NameOfUser(e.UserId, ct), await NameOfTeam(e.TeamId, ct));
+        await dispatcher.SendAsync([e.InvitedById], new NotificationContent(
+            NotificationType.InvitationAccepted, "Invitation accepted", $"{member} accepted your invitation to the team {team}.",
+            ActorId: e.UserId, TeamId: e.TeamId, InvitationId: e.InvitationId), ct);
+
+        var managers = await TeamManagers(e.TeamId, ct);
+        await dispatcher.SendAsync(managers.Where(id => id != e.InvitedById), new NotificationContent(
+            NotificationType.TeamMemberJoined, "New team member", $"{member} joined the team {team}.",
+            ActorId: e.UserId, TeamId: e.TeamId), ct);
+    }, cancellationToken);
+
+    /// <summary>Only people removed by someone else; leaving yourself notifies nobody.</summary>
+    public ValueTask Handle(TeamMemberLeft e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        if (e.RemovedById is not { } removedBy)
+            return;
+
+        var team = await NameOfTeam(e.TeamId, ct);
+        await dispatcher.SendAsync([e.UserId], new NotificationContent(
+            NotificationType.RemovedFromTeam, "Removed from team", $"You were removed from the team {team}.",
+            ActorId: removedBy, TeamId: e.TeamId), ct);
+    }, cancellationToken);
+
+    public ValueTask Handle(TeamMemberRoleChanged e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        var team = await NameOfTeam(e.TeamId, ct);
+        var body = e.Role == TeamRole.Owner
+            ? $"You are now the owner of the team {team}."
+            : $"Your role in the team {team} is now {e.Role}.";
+        await dispatcher.SendAsync([e.UserId], new NotificationContent(
+            NotificationType.TeamRoleChanged, "Team role changed", body, ActorId: e.ChangedById, TeamId: e.TeamId), ct);
+    }, cancellationToken);
+
+    public ValueTask Handle(TeamDeleted e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        var (deleter, team) = (await NameOfUser(e.DeletedById, ct), await NameOfTeam(e.TeamId, ct));
+        await dispatcher.SendAsync(e.MemberIds, new NotificationContent(
+            NotificationType.TeamDeleted, "Team deleted", $"{deleter} deleted the team {team}.",
+            ActorId: e.DeletedById, TeamId: e.TeamId), ct);
+    }, cancellationToken);
+
+    // ---------- Projects ----------
+
+    public ValueTask Handle(ProjectInvitationCreated e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        var (inviter, project) = (await NameOfUser(e.InvitedById, ct), await NameOfProject(e.ProjectId, ct));
+        await dispatcher.SendAsync([e.InviteeId], new NotificationContent(
+            NotificationType.ProjectInvitationReceived, "Project invitation", $"{inviter} invited you to join the project {project}.",
+            ActorId: e.InvitedById, ProjectId: e.ProjectId, InvitationId: e.InvitationId), ct);
+    }, cancellationToken);
+
+    public ValueTask Handle(ProjectInvitationDeclined e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        var (invitee, project) = (await NameOfUser(e.InviteeId, ct), await NameOfProject(e.ProjectId, ct));
+        await dispatcher.SendAsync([e.InvitedById], new NotificationContent(
+            NotificationType.InvitationDeclined, "Invitation declined", $"{invitee} declined your invitation to the project {project}.",
+            ActorId: e.InviteeId, ProjectId: e.ProjectId, InvitationId: e.InvitationId), ct);
+    }, cancellationToken);
+
+    public ValueTask Handle(ProjectMemberJoined e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        var (member, project) = (await NameOfUser(e.UserId, ct), await NameOfProject(e.ProjectId, ct));
+        await dispatcher.SendAsync([e.InvitedById], new NotificationContent(
+            NotificationType.InvitationAccepted, "Invitation accepted", $"{member} accepted your invitation to the project {project}.",
+            ActorId: e.UserId, ProjectId: e.ProjectId, InvitationId: e.InvitationId), ct);
+
+        var managers = await ProjectManagers(e.ProjectId, ct);
+        await dispatcher.SendAsync(managers.Where(id => id != e.InvitedById), new NotificationContent(
+            NotificationType.ProjectMemberJoined, "New project member", $"{member} joined the project {project}.",
+            ActorId: e.UserId, ProjectId: e.ProjectId), ct);
+    }, cancellationToken);
+
+    public ValueTask Handle(ProjectMemberLeft e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        if (e.RemovedById is not { } removedBy)
+            return;
+
+        var project = await NameOfProject(e.ProjectId, ct);
+        await dispatcher.SendAsync([e.UserId], new NotificationContent(
+            NotificationType.RemovedFromProject, "Removed from project", $"You were removed from the project {project}.",
+            ActorId: removedBy, ProjectId: e.ProjectId), ct);
+    }, cancellationToken);
+
+    public ValueTask Handle(ProjectMemberRoleChanged e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        var project = await NameOfProject(e.ProjectId, ct);
+        await dispatcher.SendAsync([e.UserId], new NotificationContent(
+            NotificationType.ProjectRoleChanged, "Project role changed", $"Your role in the project {project} is now {e.Role}.",
+            ActorId: e.ChangedById, ProjectId: e.ProjectId), ct);
+    }, cancellationToken);
+
+    /// <summary>To the project's members and the new team's Owner and Admins (who now manage it).</summary>
+    public ValueTask Handle(ProjectMovedToTeam e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        var (mover, project, team) = (await NameOfUser(e.FromUserId, ct), await NameOfProject(e.ProjectId, ct), await NameOfTeam(e.TeamId, ct));
+        var members = await db.ProjectMembers.Where(m => m.ProjectId == e.ProjectId).Select(m => m.UserId).ToListAsync(ct);
+        var managers = await TeamManagers(e.TeamId, ct);
+
+        await dispatcher.SendAsync([.. members, .. managers], new NotificationContent(
+            NotificationType.ProjectMovedToTeam, "Project moved", $"{mover} moved the project {project} to the team {team}.",
+            ActorId: e.FromUserId, TeamId: e.TeamId, ProjectId: e.ProjectId), ct);
+    }, cancellationToken);
+
+    public ValueTask Handle(ProjectDeleted e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        var project = await db.Projects.IgnoreQueryFilters()
+            .Where(p => p.Id == e.ProjectId)
+            .Select(p => new { p.Name, p.OwnerTeamId })
+            .FirstOrDefaultAsync(ct);
+        if (project is null)
+            return;
+
+        var managers = project.OwnerTeamId is { } teamId ? await TeamManagers(teamId, ct) : [];
+        var deleter = await NameOfUser(e.DeletedById, ct);
+
+        await dispatcher.SendAsync([.. e.MemberIds, .. managers], new NotificationContent(
+            NotificationType.ProjectDeleted, "Project deleted", $"{deleter} deleted the project {project.Name}.",
+            ActorId: e.DeletedById, TeamId: project.OwnerTeamId, ProjectId: e.ProjectId), ct);
+    }, cancellationToken);
+
+    // ---------- Messaging ----------
+
+    /// <summary>One unread notification per conversation for every active participant except the sender.</summary>
+    public ValueTask Handle(MessagePosted e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        var conversation = await db.Conversations
+            .Where(c => c.Id == e.ConversationId)
+            .Select(c => new { c.Type, c.TeamId, c.ProjectId, c.Name, c.ArchivedAt })
+            .FirstOrDefaultAsync(ct);
+        if (conversation is null || conversation.ArchivedAt is not null)
+            return;
+
+        var recipients = await db.ConversationParticipants
+            .Where(p => p.ConversationId == e.ConversationId && p.LeftAt == null)
+            .Select(p => p.UserId)
+            .ToListAsync(ct);
+
+        var sender = await db.Users.Where(u => u.Id == e.SenderId).Select(u => new { u.FirstName, u.LastName }).FirstOrDefaultAsync(ct);
+        var senderName = sender is null ? "Someone" : $"{sender.FirstName} {sender.LastName}".Trim();
+
+        var (title, body) = conversation.Type switch
+        {
+            ConversationType.Direct => (senderName, e.Content),
+            ConversationType.Team => (await NameOfTeam(conversation.TeamId!.Value, ct), $"{sender?.FirstName ?? senderName}: {e.Content}"),
+            _ => ($"{await NameOfProject(conversation.ProjectId!.Value, ct)} #{conversation.Name}", $"{sender?.FirstName ?? senderName}: {e.Content}")
+        };
+
+        await dispatcher.SendForConversationAsync(e.ConversationId, recipients, new NotificationContent(
+            NotificationType.NewMessage, title, body, ActorId: e.SenderId, TeamId: conversation.TeamId,
+            ProjectId: conversation.ProjectId, ConversationId: e.ConversationId), ct);
+    }, cancellationToken);
+
+    /// <summary>Reading a conversation also reads its message notification.</summary>
+    public ValueTask Handle(ConversationRead e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var read = await db.Notifications
+            .Where(n => n.RecipientId == e.UserId && n.ConversationId == e.ConversationId && n.Type == NotificationType.NewMessage &&
+                        n.ReadAt == null && n.OccurredAt <= e.ReadAt)
+            .ExecuteUpdateAsync(s => s.SetProperty(n => n.ReadAt, now), ct);
+
+        if (read > 0)
+            await dispatcher.PushUnreadCountAsync(e.UserId, ct);
+    }, cancellationToken);
+
+    // ---------- Helpers ----------
+
+    private async Task<string> NameOfUser(Guid userId, CancellationToken ct)
+    {
+        var user = await db.Users.Where(u => u.Id == userId).Select(u => new { u.FirstName, u.LastName }).FirstOrDefaultAsync(ct);
+        return user is null ? "Someone" : $"{user.FirstName} {user.LastName}".Trim();
+    }
+
+    // Deleted teams and projects keep their names
+    private async Task<string> NameOfTeam(Guid teamId, CancellationToken ct) =>
+        await db.Teams.IgnoreQueryFilters().Where(t => t.Id == teamId).Select(t => t.Name).FirstOrDefaultAsync(ct) ?? "a team";
+
+    private async Task<string> NameOfProject(Guid projectId, CancellationToken ct) =>
+        await db.Projects.IgnoreQueryFilters().Where(p => p.Id == projectId).Select(p => p.Name).FirstOrDefaultAsync(ct) ?? "a project";
+
+    private Task<List<Guid>> TeamManagers(Guid teamId, CancellationToken ct) =>
+        db.TeamMembers
+            .Where(m => m.TeamId == teamId && (m.Role == TeamRole.Owner || m.Role == TeamRole.Admin))
+            .Select(m => m.UserId)
+            .ToListAsync(ct);
+
+    /// <summary>Project Owner and Leads, plus the owning team's Owner and Admins.</summary>
+    private async Task<List<Guid>> ProjectManagers(Guid projectId, CancellationToken ct)
+    {
+        var leads = await db.ProjectMembers
+            .Where(m => m.ProjectId == projectId && (m.Role == ProjectRole.Owner || m.Role == ProjectRole.Lead))
+            .Select(m => m.UserId)
+            .ToListAsync(ct);
+
+        var teamId = await db.Projects.Where(p => p.Id == projectId).Select(p => p.OwnerTeamId).FirstOrDefaultAsync(ct);
+        return teamId is { } id ? [.. leads, .. await TeamManagers(id, ct)] : leads;
+    }
+
+    private async ValueTask Run(object domainEvent, Func<CancellationToken, Task> work, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await work(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Creating notifications failed after {Event}", domainEvent);
+        }
+    }
+}

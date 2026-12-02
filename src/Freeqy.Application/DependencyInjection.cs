@@ -1,5 +1,6 @@
 using FluentValidation;
 using Freeqy.Application.Features.Auth;
+using Freeqy.Application.Features.Notifications;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Freeqy.Application;
@@ -16,6 +17,9 @@ public static class DependencyInjection
 
         services.AddOptions<RefreshTokenOptions>().BindConfiguration(RefreshTokenOptions.SectionName);
         services.AddScoped<AuthTokenIssuer>();
+
+        services.AddOptions<NotificationOptions>().BindConfiguration(NotificationOptions.SectionName);
+        services.AddScoped<NotificationDispatcher>();
 
         return services;
     }

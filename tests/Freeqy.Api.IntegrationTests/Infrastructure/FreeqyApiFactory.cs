@@ -43,6 +43,8 @@ public sealed class FreeqyApiFactory : WebApplicationFactory<Program>, IAsyncLif
         builder.UseSetting("RateLimiting:Global:PermitLimit", "10000");
         builder.UseSetting("Database:SeedAdmin:Email", AdminEmail);
         builder.UseSetting("Database:SeedAdmin:Password", AdminPassword);
+        // Tests run the cleanup themselves, so the job can't delete rows a test is looking at
+        builder.UseSetting("Notifications:CleanupEnabled", "false");
 
         builder.ConfigureServices(services =>
         {
