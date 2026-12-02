@@ -1,6 +1,7 @@
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Domain.Catalog;
 using Freeqy.Domain.Common;
+using Freeqy.Domain.Teams;
 using Freeqy.Domain.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -18,6 +19,10 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<Skill> Skills => Set<Skill>();
     public DbSet<Technology> Technologies => Set<Technology>();
     public DbSet<Category> Categories => Set<Category>();
+
+    public DbSet<Team> Teams => Set<Team>();
+    public DbSet<TeamMember> TeamMembers => Set<TeamMember>();
+    public DbSet<TeamInvitation> TeamInvitations => Set<TeamInvitation>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

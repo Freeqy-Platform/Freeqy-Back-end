@@ -89,7 +89,7 @@ tests/
 1. **Identity & Auth:** register، login، refresh، OAuth Google/GitHub، confirm email، reset password. ✅ (الأساس + Identity، شوف docs/adr/0001-clean-architecture.md)
 2. **Users/Profile:** profile، الصور على Cloudinary، skills، education، certificates، social links، track (قائمة ثابتة)، والحقول الجديدة: `University`، `Faculty`، `GraduationYear`، `IsStudent`. ✅
 3. **Catalog (Admin):** Tracks، Skills، Technologies، Categories. ✅
-4. **Teams (جديد):** Team، TeamMember، دعوات الفريق.
+4. **Teams (جديد):** Team، TeamMember، دعوات الفريق. ✅
 5. **Projects:** CRUD، visibility، status، members، invitations. المشروع `OwnerType`: User أو Team.
 6. **Messaging:** DMs، محادثة الفريق والمشروع، Channels، و `LastReadAt` بدل read receipts.
 7. **Notifications:** In-app و SignalR و preferences.

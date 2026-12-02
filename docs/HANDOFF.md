@@ -4,12 +4,12 @@
 
 ## Where things stand
 
-- Branch: `refactor/clean-architecture` (built on `chore/remove-ai-and-hardening`). Not merged to `main`.
+- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity) and PR #34 (Catalog + Users). Teams is on the branch in its own PR. Keep working on the same branch and open a new PR per module.
 - **Phase 0 (hardening the legacy API): done.** Commits `433f6d9` and `aa8e261`.
-- **Phase 1 (Clean Architecture): foundation + Identity (`3fe21d3`), Catalog + Users/Profile done.**
+- **Phase 1 (Clean Architecture): foundation + Identity, Catalog + Users/Profile, Teams done.**
   - New solution under `src/` (Domain, Application, Infrastructure, Api) and `tests/` (Architecture, Application.UnitTests, Api.IntegrationTests), on .NET 10.
   - The legacy `Freeqy-APIs/` project (net9) still builds and stays until every module is ported, then gets deleted. `Freeqy-APIs.sln` only contains the legacy projects; build the new ones by project path.
-  - All tests pass: 5 architecture, 41 unit, 28 integration (Testcontainers SQL Server, needs Docker running), plus 7 legacy.
+  - All tests pass: 5 architecture, 49 unit, 38 integration (Testcontainers SQL Server, needs Docker running), plus 7 legacy.
 
 ### Catalog + Users/Profile (what was built)
 
@@ -33,6 +33,26 @@
 - Payments later: Paymob + Stripe Connect behind `IPaymentGateway`.
 - Drop and don't port: Track Requests flow, Badges + BadgeAssignmentJob, per-message read receipts (use `LastReadAt` per participant), Tags/UserTags, UserProjectHistory. Keep project Channels.
 
+### Teams (what was built)
+
+- Domain: `Team` (aggregate, soft-deletable) with `TeamMember` and `TeamInvitation`. All rules live on `Team`: `Invite`, `Accept`, `Decline`, `CancelInvitation`, `ChangeRole`, `TransferOwnership`, `RemoveMember`, `Leave`, `Delete`, plus `CanManage(userId)` and `IsVisibleTo(userId)` for the Projects module to reuse.
+- Limits: 50 members per team; a user is in at most 5 teams and owns at most 3 (checked in handlers through `TeamQueries.MembershipCountAsync` / `OwnedCountAsync`, counting live teams only). Invitations expire after 14 days. Team names are unique among live teams.
+- Roles: Owner does everything; Admin edits the team, invites Members, removes Members and cancels invitations; only the Owner invites or promotes Admins, transfers ownership (old owner becomes Admin) and deletes. The Owner can't leave.
+- Private teams return 404 (never 403) to non-members (`TeamResults.HideFrom`).
+- `TeamsController` at `/api/v1/teams`: `GET` (public list, `?mine=true` for mine), `GET {id}`, `POST`, `PUT {id}`, `DELETE {id}`, `PUT {id}/members/{userId}/role`, `DELETE {id}/members/{userId}`, `POST {id}/leave`, `POST {id}/transfer-ownership`, `GET/POST {id}/invitations`, `DELETE {id}/invitations/{invitationId}`, `GET invitations/mine`, `POST invitations/{id}/accept|decline`.
+- Domain events `TeamInvitationCreated` and `TeamMemberJoined` are raised but have no handlers yet (Notifications module).
+- Deleting a team soft-deletes it and hard-deletes its members and invitations. Projects owned by a team will need a rule here (block the delete or archive them) when the Projects module lands.
+- Not built: team avatar/banner (can reuse `IFileStorage`), open join requests (Phase 2.1).
+
+## Decisions for Teams (answered 2026-12-02)
+
+1. A user can belong to several teams, with limits: member of at most 5 teams, owner of at most 3.
+2. A user-owned project can later be moved to a team by its owner, if they are Owner or Admin of that team. The move itself is built in the Projects module; Teams only has to support it.
+3. Joining is by invitation only for now: a team Owner/Admin invites a user, who accepts or declines. Openings and join requests come in Phase 2.1.
+4. Teams are Public (listed in search, public page) or Private (visible to members only), chosen by the owner.
+
+Team roles (from the roadmap): `Owner`, `Admin`, `Member`.
+
 ## Decisions for Users/Profile + Catalog (answered 2026-12-02)
 
 1. Skills: curated list run by admins, plus user suggestions saved as unverified until an admin approves or merges them.
@@ -45,8 +65,8 @@
 1. ~~Identity & Auth~~
 2. ~~Catalog (Admin): Tracks, Skills, Technologies, Categories~~
 3. ~~Users/Profile: profile, photos (Cloudinary), skills, education, certificates, social links, track, public profile without email/phone, admin block/unblock~~
-4. **Next:** Teams (new): Team, TeamMember, team invitations
-5. Projects: CRUD, visibility, status, members, invitations; owner is a User or a Team
+4. ~~Teams (new): Team, TeamMember, team invitations~~
+5. **Next:** Projects: CRUD, visibility, status, members, invitations; owner is a User or a Team. Moving a user-owned project to a team (owner must be team Owner/Admin) and the team-delete rule belong here.
 6. Messaging: DMs, team/project conversations, channels, `LastReadAt`; SignalR hub with a `sub`-based `IUserIdProvider`
 7. Notifications: in-app + SignalR + preferences
 8. Meetings
