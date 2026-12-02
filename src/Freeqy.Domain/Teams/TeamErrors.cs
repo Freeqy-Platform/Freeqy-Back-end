@@ -18,5 +18,6 @@ public static class TeamErrors
     public static readonly Error TeamFull = Error.Conflict("Team.Full", $"A team can have at most {Team.MaxMembers} members.");
     public static readonly Error TooManyMemberships = Error.Conflict("Team.TooManyMemberships", $"A user can be in at most {Team.MaxMembershipsPerUser} teams.");
     public static readonly Error TooManyOwnedTeams = Error.Conflict("Team.TooManyOwnedTeams", $"A user can own at most {Team.MaxOwnedTeamsPerUser} teams.");
+    public static readonly Error HasProjects = Error.Conflict("Team.HasProjects", "The team still owns projects. Delete them or move them first.");
     public static readonly Error InviteeNotFound = Error.NotFound("Team.InviteeNotFound", "The user to invite wasn't found.");
 }

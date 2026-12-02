@@ -90,7 +90,7 @@ tests/
 2. **Users/Profile:** profile، الصور على Cloudinary، skills، education، certificates، social links، track (قائمة ثابتة)، والحقول الجديدة: `University`، `Faculty`، `GraduationYear`، `IsStudent`. ✅
 3. **Catalog (Admin):** Tracks، Skills، Technologies، Categories. ✅
 4. **Teams (جديد):** Team، TeamMember، دعوات الفريق. ✅
-5. **Projects:** CRUD، visibility، status، members، invitations. المشروع `OwnerType`: User أو Team.
+5. **Projects:** CRUD، visibility، status، members، invitations. المشروع `OwnerType`: User أو Team، ونقل المشروع من User لـ Team. ✅
 6. **Messaging:** DMs، محادثة الفريق والمشروع، Channels، و `LastReadAt` بدل read receipts.
 7. **Notifications:** In-app و SignalR و preferences.
 8. **Meetings**
@@ -181,7 +181,6 @@ tests/
 ## أسئلة مفتوحة (هتتسأل وقت ما نوصلها)
 
 - هل فيه داتا حقيقية على أي سيرفر لازم نحافظ عليها، ولا نبدأ migrations من الصفر؟
-- الـ Team: مستخدم يقدر يكون في كام Team؟ والمشروع ممكن يتنقل من مستخدم لـ Team؟
 - الـ Supervisor: لازم يكون حسابه موثّق (إيميل جامعي)؟
 - العمولة على الفريلانس: نسبة من العميل، ولا من الفريق، ولا الاتنين؟
 - Hosting المستهدف للنشر (Azure، أو VPS، أو غيره)؟ ده بيأثر على الـ monitoring والـ secrets.

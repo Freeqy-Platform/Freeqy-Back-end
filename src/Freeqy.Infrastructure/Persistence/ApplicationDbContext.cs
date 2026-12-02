@@ -1,6 +1,7 @@
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Domain.Catalog;
 using Freeqy.Domain.Common;
+using Freeqy.Domain.Projects;
 using Freeqy.Domain.Teams;
 using Freeqy.Domain.Users;
 using Microsoft.AspNetCore.Identity;
@@ -23,6 +24,11 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<Team> Teams => Set<Team>();
     public DbSet<TeamMember> TeamMembers => Set<TeamMember>();
     public DbSet<TeamInvitation> TeamInvitations => Set<TeamInvitation>();
+
+    public DbSet<Project> Projects => Set<Project>();
+    public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
+    public DbSet<ProjectInvitation> ProjectInvitations => Set<ProjectInvitation>();
+    public DbSet<ProjectTechnology> ProjectTechnologies => Set<ProjectTechnology>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

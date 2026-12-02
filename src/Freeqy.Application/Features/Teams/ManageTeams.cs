@@ -4,6 +4,7 @@ using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Teams;
+using Microsoft.EntityFrameworkCore;
 
 namespace Freeqy.Application.Features.Teams;
 
@@ -77,7 +78,10 @@ public sealed class UpdateTeamCommandHandler(IApplicationDbContext db, ICurrentU
 
 // ---------- Delete ----------
 
-/// <summary>Owner only. The team is soft-deleted; memberships and pending invitations are removed.</summary>
+/// <summary>
+/// Owner only, and only once the team owns no live projects. The team is soft-deleted; memberships and
+/// invitations are removed.
+/// </summary>
 public sealed record DeleteTeamCommand(Guid TeamId) : ICommand;
 
 public sealed class DeleteTeamCommandHandler(IApplicationDbContext db, ICurrentUser currentUser) : ICommandHandler<DeleteTeamCommand>
@@ -92,6 +96,10 @@ public sealed class DeleteTeamCommandHandler(IApplicationDbContext db, ICurrentU
         var allowed = team.Delete(userId);
         if (allowed.IsFailure)
             return allowed.Error.HideFrom(team, userId);
+
+        // Live projects must be deleted or moved first, so no project is left without an owner
+        if (await db.Projects.AnyAsync(p => p.OwnerTeamId == team.Id, cancellationToken))
+            return TeamErrors.HasProjects;
 
         // Members and invitations are loaded, so EF deletes them with the team (which itself is only marked deleted)
         db.Teams.Remove(team);

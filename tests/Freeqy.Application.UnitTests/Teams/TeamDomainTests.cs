@@ -1,3 +1,4 @@
+using Freeqy.Domain.Common;
 using Freeqy.Domain.Teams;
 
 namespace Freeqy.Application.UnitTests.Teams;
