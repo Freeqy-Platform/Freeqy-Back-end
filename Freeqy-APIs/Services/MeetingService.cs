@@ -3,7 +3,7 @@ using Freeqy_APIs.Contracts.Meetings;
 using Freeqy_APIs.Entities;
 using Freeqy_APIs.Enums;
 using Freeqy_APIs.Errors;
-using Freeqy_APIs.Persistancec;
+using Freeqy_APIs.Persistence;
 using Mapster;
 using Microsoft.EntityFrameworkCore;
 

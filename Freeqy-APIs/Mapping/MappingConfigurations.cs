@@ -1,5 +1,4 @@
 ﻿using Freeqy_APIs.Contracts.Projects;
-using Freeqy_APIs.Contracts.AiAnalysis;
 using Freeqy_APIs.Contracts.Meetings;
 using Freeqy_APIs.Entities;
 
