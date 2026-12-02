@@ -21,9 +21,9 @@ public static class MeetingErrors
         new("Meeting.LocationRequired", "Location is required for offline meetings", StatusCodes.Status400BadRequest);
 
     public static readonly Error CannotDeleteMeetingNotCreatedByUser =
-        new("Meeting.CannotDelete", "Only the user who created the meeting can delete it", StatusCodes.Status403Forbidden);
+        new("Meeting.CannotDelete", "Only the meeting creator or the project owner can delete it", StatusCodes.Status403Forbidden);
 
     public static readonly Error CannotUpdateMeetingNotCreatedByUser =
-        new("Meeting.CannotUpdate", "Only the user who created the meeting can update it", StatusCodes.Status403Forbidden);
+        new("Meeting.CannotUpdate", "Only the meeting creator or the project owner can update it", StatusCodes.Status403Forbidden);
 }
 

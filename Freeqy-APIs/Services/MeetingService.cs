@@ -24,19 +24,9 @@ public class MeetingService(ApplicationDbContext context) : IMeetingService
             return Result.Failure<MeetingResponse>(MeetingErrors.LocationRequiredForOfflineMeeting);
 
         // Verify project exists and user has permission
-        var project = await _context.Projects
-            .FirstOrDefaultAsync(p => p.Id == request.ProjectId, cancellationToken);
-
-        if (project is null)
-            return Result.Failure<MeetingResponse>(MeetingErrors.ProjectNotFound);
-
-        // Check if user is project owner or member
-        var isAuthorized = project.OwnerId == userId || 
-            await _context.ProjectMembers
-                .AnyAsync(pm => pm.ProjectId == request.ProjectId && pm.UserId == userId, cancellationToken);
-
-        if (!isAuthorized)
-            return Result.Failure<MeetingResponse>(MeetingErrors.Unauthorized);
+        var access = await CheckProjectAccessAsync(request.ProjectId, userId, cancellationToken);
+        if (access.IsFailure)
+            return Result.Failure<MeetingResponse>(access.Error);
 
         var meeting = request.Adapt<Meeting>();
         meeting.ProjectId = request.ProjectId;
@@ -48,19 +38,29 @@ public class MeetingService(ApplicationDbContext context) : IMeetingService
         return Result.Success(meeting.Adapt<MeetingResponse>());
     }
 
-    public async Task<Result<MeetingResponse>> GetMeetingByIdAsync(string meetingId, CancellationToken cancellationToken = default)
+    public async Task<Result<MeetingResponse>> GetMeetingByIdAsync(string meetingId, string userId, CancellationToken cancellationToken = default)
     {
         var meeting = await _context.Meetings
+            .AsNoTracking()
             .FirstOrDefaultAsync(m => m.Id == meetingId, cancellationToken);
 
         if (meeting is null)
             return Result.Failure<MeetingResponse>(MeetingErrors.MeetingNotFound);
 
+        // Hide meetings of projects the caller doesn't belong to (404, not 403, to avoid leaking existence)
+        var access = await CheckProjectAccessAsync(meeting.ProjectId, userId, cancellationToken);
+        if (access.IsFailure)
+            return Result.Failure<MeetingResponse>(MeetingErrors.MeetingNotFound);
+
         return Result.Success(meeting.Adapt<MeetingResponse>());
     }
 
-    public async Task<Result<List<MeetingResponse>>> GetMeetingsByProjectIdAsync(string projectId, CancellationToken cancellationToken = default)
+    public async Task<Result<List<MeetingResponse>>> GetMeetingsByProjectIdAsync(string projectId, string userId, CancellationToken cancellationToken = default)
     {
+        var access = await CheckProjectAccessAsync(projectId, userId, cancellationToken);
+        if (access.IsFailure)
+            return Result.Failure<List<MeetingResponse>>(access.Error);
+
         var meetings = await _context.Meetings
             .Where(m => m.ProjectId == projectId)
             .OrderBy(m => m.ScheduledAt)
@@ -69,8 +69,12 @@ public class MeetingService(ApplicationDbContext context) : IMeetingService
         return Result.Success(meetings.Adapt<List<MeetingResponse>>());
     }
 
-    public async Task<Result<List<MeetingResponse>>> GetUpcomingMeetingsForProjectAsync(string projectId, CancellationToken cancellationToken = default)
+    public async Task<Result<List<MeetingResponse>>> GetUpcomingMeetingsForProjectAsync(string projectId, string userId, CancellationToken cancellationToken = default)
     {
+        var access = await CheckProjectAccessAsync(projectId, userId, cancellationToken);
+        if (access.IsFailure)
+            return Result.Failure<List<MeetingResponse>>(access.Error);
+
         var now = DateTime.UtcNow;
         var meetings = await _context.Meetings
             .Where(m => m.ProjectId == projectId && m.ScheduledAt > now)
@@ -96,8 +100,8 @@ public class MeetingService(ApplicationDbContext context) : IMeetingService
         if (meeting is null)
             return Result.Failure<MeetingResponse>(MeetingErrors.MeetingNotFound);
 
-        // Check authorization - only the user who created the meeting can update it
-        if (meeting.CreatedByUserId != userId)
+        // Only the meeting creator or the project owner can update it
+        if (!await CanManageMeetingAsync(meeting, userId, cancellationToken))
             return Result.Failure<MeetingResponse>(MeetingErrors.CannotUpdateMeetingNotCreatedByUser);
 
         meeting.Title = request.Title;
@@ -122,8 +126,8 @@ public class MeetingService(ApplicationDbContext context) : IMeetingService
         if (meeting is null)
             return Result.Failure(MeetingErrors.MeetingNotFound);
 
-        // Check authorization - only the user who created the meeting can delete it
-        if (meeting.CreatedByUserId != userId)
+        // Only the meeting creator or the project owner can delete it
+        if (!await CanManageMeetingAsync(meeting, userId, cancellationToken))
             return Result.Failure(MeetingErrors.CannotDeleteMeetingNotCreatedByUser);
 
         _context.Meetings.Remove(meeting);
@@ -131,5 +135,34 @@ public class MeetingService(ApplicationDbContext context) : IMeetingService
 
         return Result.Success();
     }
-}
 
+    /// <summary>
+    /// Succeeds when the project exists (not deleted) and the user is its owner or an active member.
+    /// </summary>
+    private async Task<Result> CheckProjectAccessAsync(string projectId, string userId, CancellationToken cancellationToken)
+    {
+        var project = await _context.Projects
+            .AsNoTracking()
+            .Where(p => p.Id == projectId && p.DeletedAt == null)
+            .Select(p => new { p.OwnerId })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (project is null)
+            return Result.Failure(MeetingErrors.ProjectNotFound);
+
+        var isMember = project.OwnerId == userId ||
+            await _context.ProjectMembers
+                .AnyAsync(pm => pm.ProjectId == projectId && pm.UserId == userId && pm.IsActive, cancellationToken);
+
+        return isMember ? Result.Success() : Result.Failure(MeetingErrors.Unauthorized);
+    }
+
+    private async Task<bool> CanManageMeetingAsync(Meeting meeting, string userId, CancellationToken cancellationToken)
+    {
+        if (meeting.CreatedByUserId == userId)
+            return true;
+
+        return await _context.Projects
+            .AnyAsync(p => p.Id == meeting.ProjectId && p.OwnerId == userId, cancellationToken);
+    }
+}

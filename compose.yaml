@@ -10,7 +10,8 @@ services:
       - "5000:8080"
     environment:
       - ConnectionStrings__DefaultConnection=Server=db;Database=EFdb;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env};TrustServerCertificate=True
-      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
+      - Jwt__Key=${JWT_KEY:?Set JWT_KEY in .env (at least 32 characters)}
       - RUN_MIGRATIONS_ON_STARTUP=true
     depends_on:
       db:
@@ -23,7 +24,8 @@ services:
       - ACCEPT_EULA=1
       - MSSQL_SA_PASSWORD=${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}
     ports:
-      - "1433:1433"
+      # Bound to localhost only so the database is never exposed on the network
+      - "127.0.0.1:1433:1433"
     volumes:
       - sql-data:/var/opt/mssql
     healthcheck:

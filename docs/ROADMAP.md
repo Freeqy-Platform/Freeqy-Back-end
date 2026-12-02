@@ -29,20 +29,21 @@
 
 الهدف: نقفل الثغرات قبل أي نشر، حتى لو الكود هيتنقل بعدين. كل بند هنا لازم يتنقل معانا للـ architecture الجديدة كـ test.
 
-- [ ] Commit الشغل الموجود على `chore/remove-ai-and-hardening` (شيل الـ AI، وتصحيح أسماء `Configurations` و `Persistence` و `DependencyInjection`).
-- [ ] `GET /projects`: يرجّع `Public` بس، إلا لو الـ caller عضو أو owner. ومفيش أي حد غير الأعضاء يقدر يفلتر بـ `Private`.
-- [ ] `GET /projects/{id}`: يستبعد المحذوف soft-delete، ويمنع الـ Private عن غير الأعضاء.
-- [ ] Meetings: `[Authorize]` على كل الـ endpoints، وشيك عضوية في الـ GET. وصاحب المشروع يقدر يعدّل ويمسح أي meeting.
-- [ ] Public profile منفصل (من غير email و phone). البيانات الكاملة في `GET /users/me` بس.
-- [ ] `POST /projects/categories` و `POST /projects/technologies` للـ Admin بس.
-- [ ] `PUT /projects/{id}` يتحط عليه `[Authorize]`. و `ChangeProjectStatus` يستخدم `GetActiveProjects` ويرجّع `Forbidden` مش `NoAuthenticate`.
-- [ ] CORS: الـ origins تتقري من config (`Cors:AllowedOrigins`).
-- [ ] SignalR:
+- [x] Commit الشغل الموجود على `chore/remove-ai-and-hardening` (شيل الـ AI، وتصحيح أسماء `Configurations` و `Persistence` و `DependencyInjection`).
+- [x] `GET /projects`: يرجّع `Public` بس، إلا لو الـ caller عضو أو owner. ومفيش أي حد غير الأعضاء يقدر يفلتر بـ `Private`.
+- [x] `GET /projects/{id}`: يستبعد المحذوف soft-delete، ويمنع الـ Private عن غير الأعضاء.
+- [x] Meetings: `[Authorize]` على كل الـ endpoints، وشيك عضوية في الـ GET. وصاحب المشروع يقدر يعدّل ويمسح أي meeting.
+- [x] Public profile منفصل (من غير email و phone). البيانات الكاملة في `GET /users/me` بس.
+- [x] `POST /projects/categories` و `POST /projects/technologies` للـ Admin بس.
+- [x] `PUT /projects/{id}` يتحط عليه `[Authorize]`. و `ChangeProjectStatus` يستخدم `GetActiveProjects` ويرجّع `Forbidden` مش `NoAuthenticate`.
+- [x] CORS: الـ origins تتقري من config (`Cors:AllowedOrigins`).
+- [x] SignalR:
   - `OnMessageReceived` يقرا `access_token` للـ path `/hubs/*`.
   - typing يتبعت لـ group المحادثة بس، و presence لجهات الاتصال أو أعضاء المحادثات بس.
   - الشيك إن المستخدم participant قبل ما يتضاف للـ group.
-- [ ] Global exception handler (`IExceptionHandler` و ProblemDetails) و `/health`.
-- [ ] compose: `ASPNETCORE_ENVIRONMENT=Production` كـ default، ومن غير ما نفتح 1433 للخارج.
+- [x] تحديث MailKit لـ 4.18.2 (ثغرة GHSA-9j88).
+- [x] Global exception handler (`IExceptionHandler` و ProblemDetails) و `/health`.
+- [x] compose: `ASPNETCORE_ENVIRONMENT` و `JWT_KEY` بيتقروا من `.env`، و 1433 مربوط على `127.0.0.1` بس. (Development فضل الـ default للتشغيل المحلي؛ أي نشر عام لازم يبقى Production.)
 
 ---
 

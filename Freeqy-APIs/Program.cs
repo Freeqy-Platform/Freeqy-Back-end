@@ -9,6 +9,9 @@ builder.Services.AddDependency(builder.Configuration);
 
 var app = builder.Build();
 
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
@@ -50,6 +53,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHealthChecks("/health").DisableRateLimiting();
 app.MapHub<ChatHub>("/hubs/chat");
 
 app.Run();

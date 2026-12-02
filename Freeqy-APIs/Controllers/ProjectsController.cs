@@ -15,14 +15,14 @@ public class ProjectsController(IProjectService projectService) : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAll([FromQuery] ProjectRequestFilter filter, CancellationToken cancellationToken)
     {
-        var result = await _projectService.GetProjectsAsync(filter, cancellationToken);
+        var result = await _projectService.GetProjectsAsync(filter, User.GetUserId(), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : result.ToProblem();
     }
 
     [HttpGet("{id}")]
     public async Task<IActionResult> GetProjectById(string id, CancellationToken cancellationToken)
     {
-        var result = await _projectService.GetProjectByIdAsync(id, cancellationToken);
+        var result = await _projectService.GetProjectByIdAsync(id, User.GetUserId(), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : result.ToProblem();
     }
 
@@ -35,6 +35,7 @@ public class ProjectsController(IProjectService projectService) : ControllerBase
     }
 
     [HttpPut("{projectId}")]
+    [Authorize]
     public async Task<IActionResult> UpdateProject(string projectId, [FromBody] ProjectRequest projectRequest, CancellationToken cancellationToken)
     {
         var result = await _projectService.UpdateProjectAsync(projectId, User.GetUserId()!, projectRequest, cancellationToken);
@@ -54,7 +55,7 @@ public class ProjectsController(IProjectService projectService) : ControllerBase
     public async Task<IActionResult> ChangeProjectStatus(string projectId, ChangeProjectStatusRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await _projectService.ChangeProjectStatusAsync(User.GetUserId(), projectId, request, cancellationToken);
+        var result = await _projectService.ChangeProjectStatusAsync(User.GetUserId()!, projectId, request, cancellationToken);
         return result.IsSuccess ? NoContent() : result.ToProblem();
     }
 
@@ -75,6 +76,7 @@ public class ProjectsController(IProjectService projectService) : ControllerBase
     }
 
     [HttpPost("technologies")]
+    [Authorize(Roles = DefaultRoles.Admin)]
     public async Task<IActionResult> AddTechnology([FromBody] TechnologyRequest technologyRequest,
         CancellationToken cancellationToken)
     {
@@ -100,6 +102,7 @@ public class ProjectsController(IProjectService projectService) : ControllerBase
     }
 
     [HttpPost("categories")]
+    [Authorize(Roles = DefaultRoles.Admin)]
     public async Task<IActionResult> AddCategory([FromBody] CategoryRequest categoryRequest,
         CancellationToken cancellationToken)
     {
@@ -137,7 +140,7 @@ public class ProjectsController(IProjectService projectService) : ControllerBase
     [HttpGet("{projectId}/members")]
     public async Task<IActionResult> GetProjectMembers(string projectId, CancellationToken cancellationToken)
     {
-        var result = await _projectService.GetProjectMembersAsync(projectId, cancellationToken);
+        var result = await _projectService.GetProjectMembersAsync(projectId, User.GetUserId(), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : result.ToProblem();
     }
 

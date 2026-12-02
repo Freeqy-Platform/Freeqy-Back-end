@@ -14,9 +14,16 @@ public static class DependencyInjection
     {
         services.AddControllers();
 
+        services.AddProblemDetails(options =>
+            options.CustomizeProblemDetails = ctx =>
+                ctx.ProblemDetails.Extensions["traceId"] = ctx.HttpContext.TraceIdentifier);
+        services.AddExceptionHandler<Freeqy_APIs.Middleware.GlobalExceptionHandler>();
+
+        // Only origins listed in Cors:AllowedOrigins may call the API with credentials
+        var allowedOrigins = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
         services.AddCors(options =>
             options.AddDefaultPolicy(builder =>
-                builder.SetIsOriginAllowed(_ => true)
+                builder.WithOrigins(allowedOrigins)
                     .AllowAnyMethod()
                     .AllowAnyHeader()
                     .AllowCredentials()
@@ -28,6 +35,9 @@ public static class DependencyInjection
         var connectionString = configuration.GetConnectionString("DefaultConnection") ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
 
         services.AddDbContext<ApplicationDbContext>(options => options.UseSqlServer(connectionString));
+
+        services.AddHealthChecks()
+            .AddDbContextCheck<ApplicationDbContext>("database");
 
         // Add swagger with proper configuration
         services.AddEndpointsApiExplorer();
@@ -177,6 +187,23 @@ public static class DependencyInjection
                         Encoding.UTF8.GetBytes(jwtSettings.Key)),
                     ValidIssuer = jwtSettings.Issuer,
                     ValidAudience = jwtSettings.Audience
+                };
+
+                // Browsers can't send headers on WebSocket/SSE requests, so SignalR passes the JWT
+                // as the access_token query string. Accept it only for hub endpoints.
+                options.Events = new JwtBearerEvents
+                {
+                    OnMessageReceived = context =>
+                    {
+                        var accessToken = context.Request.Query["access_token"];
+                        if (!string.IsNullOrEmpty(accessToken) &&
+                            context.HttpContext.Request.Path.StartsWithSegments("/hubs"))
+                        {
+                            context.Token = accessToken;
+                        }
+
+                        return Task.CompletedTask;
+                    }
                 };
             });
 

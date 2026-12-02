@@ -24,9 +24,10 @@ public class ProjectService(
 
     public async Task<Result<PaginatedList<ProjectListItemResponse>>> GetProjectsAsync(
         ProjectRequestFilter filter,
+        string? viewerId,
         CancellationToken cancellationToken = default)
     {
-        var query = GetActiveProjects()
+        var query = GetVisibleProjects(viewerId)
             .Include(p => p.Owner)
             .Include(p => p.Category)
             .Include(p => p.Technologies)
@@ -56,11 +57,10 @@ public class ProjectService(
         return Result.Success(paginatedList);
     }
 
-    // Should Review This Service
-    public async Task<Result<ProjectItemRespone>> GetProjectByIdAsync(string id, 
+    public async Task<Result<ProjectItemRespone>> GetProjectByIdAsync(string id, string? viewerId,
         CancellationToken cancellationToken = default)
     {
-        var project = await _dbContext.Projects
+        var project = await GetVisibleProjects(viewerId)
             .Include(p => p.Owner)
             .Include(p => p.Category)
             .Include(p => p.Technologies)
@@ -79,15 +79,13 @@ public class ProjectService(
     public async Task<Result> ChangeProjectStatusAsync(string userId, string id, ChangeProjectStatusRequest request,
         CancellationToken cancellationToken = default)
     {
-        var project = await _dbContext.Projects.FindAsync(id, cancellationToken);
-        
-        if (project == null) 
+        var project = await GetActiveProjects().FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+
+        if (project == null)
             return Result.Failure(ProjectErrors.NotFound);
 
         if (project.OwnerId != userId)
-        {
-            return Result.Failure(UserErrors.NoAuthenticate);
-        }
+            return Result.Failure(ProjectErrors.Forbidden);
 
         if (project.Status != request.ProjectStatus)
         {
@@ -440,6 +438,17 @@ public class ProjectService(
         return _dbContext.Projects.Where(p => p.DeletedAt == null);
     }
 
+    /// <summary>
+    /// Active projects the viewer may see: every public project, plus private ones they own or belong to.
+    /// </summary>
+    private IQueryable<Project> GetVisibleProjects(string? viewerId)
+    {
+        return GetActiveProjects().Where(p =>
+            p.Visibility == ProjectVisibility.Public ||
+            (viewerId != null && (p.OwnerId == viewerId ||
+                p.ProjectMembers.Any(pm => pm.UserId == viewerId && pm.IsActive))));
+    }
+
     public async Task<Result> RemoveMemberFromProject(string projectId, string userId, string memberId, CancellationToken cancellationToken = default)
     {
         var project = await GetActiveProjects()
@@ -525,14 +534,18 @@ public class ProjectService(
         return Result.Success();
     }
 
-    public async Task<Result<ProjectMembersResponse>> GetProjectMembersAsync(string projectId, CancellationToken cancellationToken = default)
+    public async Task<Result<ProjectMembersResponse>> GetProjectMembersAsync(string projectId, string? viewerId, CancellationToken cancellationToken = default)
     {
-        var project = await _dbContext.Projects
+        var project = await GetVisibleProjects(viewerId)
             .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == projectId && p.DeletedAt == null, cancellationToken);
+            .FirstOrDefaultAsync(p => p.Id == projectId, cancellationToken);
 
         if (project is null)
             return Result.Failure<ProjectMembersResponse>(ProjectErrors.NotFound);
+
+        // Member emails are only shown to people inside the project
+        var viewerIsMember = viewerId is not null && (project.OwnerId == viewerId ||
+            await _dbContext.ProjectMembers.AnyAsync(pm => pm.ProjectId == projectId && pm.UserId == viewerId && pm.IsActive, cancellationToken));
 
         var members = await _dbContext.ProjectMembers
             .Include(pm => pm.User)
@@ -542,7 +555,7 @@ public class ProjectService(
                 pm.UserId,
                 pm.User.FirstName,
                 pm.User.LastName,
-                pm.User.Email,
+                viewerIsMember ? pm.User.Email : null,
                 pm.User.PhotoUrl,
                 pm.Role,
                 pm.IsActive,
