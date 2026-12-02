@@ -3,9 +3,28 @@ using Microsoft.AspNetCore.Identity;
 
 namespace Freeqy.Domain.Users;
 
+public sealed record ProfileDetails(
+    string FirstName,
+    string LastName,
+    string? Summary,
+    UserAvailability Availability,
+    Guid? TrackId,
+    bool IsStudent,
+    string? University,
+    string? Faculty,
+    int? GraduationYear);
+
 public sealed class User : IdentityUser<Guid>, IAuditable
 {
+    public const int MaxSkills = 30;
+    public const int MaxEducation = 10;
+    public const int MaxCertificates = 30;
+
     private readonly List<RefreshToken> _refreshTokens = [];
+    private readonly List<UserSkill> _skills = [];
+    private readonly List<Education> _education = [];
+    private readonly List<Certificate> _certificates = [];
+    private readonly List<SocialLink> _socialLinks = [];
 
     // For EF Core and Identity
     public User()
@@ -24,17 +43,23 @@ public sealed class User : IdentityUser<Guid>, IAuditable
             EmailConfirmed = emailConfirmed
         };
 
-    public string FirstName { get; set; } = string.Empty;
-    public string LastName { get; set; } = string.Empty;
-    public string? PhotoUrl { get; set; }
-    public string? BannerPhotoUrl { get; set; }
-    public string? Summary { get; set; }
-    public UserAvailability Availability { get; set; } = UserAvailability.Available;
+    public string FirstName { get; private set; } = string.Empty;
+    public string LastName { get; private set; } = string.Empty;
+    public string? Summary { get; private set; }
+    public UserAvailability Availability { get; private set; } = UserAvailability.Available;
+    public Guid? TrackId { get; private set; }
+
+    // Profile images. The storage key is what the file store needs to delete the old file.
+    public string? PhotoUrl { get; private set; }
+    public string? PhotoStorageKey { get; private set; }
+    public string? BannerPhotoUrl { get; private set; }
+    public string? BannerStorageKey { get; private set; }
 
     // Graduation-project context
-    public string? University { get; set; }
-    public string? Faculty { get; set; }
-    public int? GraduationYear { get; set; }
+    public bool IsStudent { get; private set; }
+    public string? University { get; private set; }
+    public string? Faculty { get; private set; }
+    public int? GraduationYear { get; private set; }
 
     public DateTime? BlockedAt { get; private set; }
     public string? BlockReason { get; private set; }
@@ -44,13 +69,103 @@ public sealed class User : IdentityUser<Guid>, IAuditable
     public DateTime? UpdatedAt { get; set; }
 
     public IReadOnlyCollection<RefreshToken> RefreshTokens => _refreshTokens.AsReadOnly();
+    public IReadOnlyCollection<UserSkill> Skills => _skills.AsReadOnly();
+    public IReadOnlyCollection<Education> Education => _education.AsReadOnly();
+    public IReadOnlyCollection<Certificate> Certificates => _certificates.AsReadOnly();
+    public IReadOnlyCollection<SocialLink> SocialLinks => _socialLinks.AsReadOnly();
 
     public string FullName => $"{FirstName} {LastName}".Trim();
+
+    public void UpdateProfile(ProfileDetails details)
+    {
+        FirstName = details.FirstName.Trim();
+        LastName = details.LastName.Trim();
+        Summary = NullIfEmpty(details.Summary);
+        Availability = details.Availability;
+        TrackId = details.TrackId;
+        IsStudent = details.IsStudent;
+        University = NullIfEmpty(details.University);
+        Faculty = NullIfEmpty(details.Faculty);
+        GraduationYear = details.GraduationYear;
+    }
+
+    /// <summary>Fills empty names from an external provider without overwriting what the user typed.</summary>
+    public void FillMissingNames(string? firstName, string? lastName)
+    {
+        if (string.IsNullOrWhiteSpace(FirstName) && !string.IsNullOrWhiteSpace(firstName))
+            FirstName = firstName.Trim();
+        if (string.IsNullOrWhiteSpace(LastName) && !string.IsNullOrWhiteSpace(lastName))
+            LastName = lastName.Trim();
+    }
+
+    /// <summary>Sets the image and returns the storage key of the file it replaces, if any, so the caller can delete it.</summary>
+    public string? SetImage(ProfileImageKind kind, string url, string storageKey)
+    {
+        string? previous;
+        if (kind == ProfileImageKind.Photo)
+        {
+            previous = PhotoStorageKey;
+            (PhotoUrl, PhotoStorageKey) = (url, storageKey);
+        }
+        else
+        {
+            previous = BannerStorageKey;
+            (BannerPhotoUrl, BannerStorageKey) = (url, storageKey);
+        }
+
+        return previous;
+    }
+
+    /// <summary>Clears the image and returns its storage key (null if there was none).</summary>
+    public string? RemoveImage(ProfileImageKind kind)
+    {
+        string? previous;
+        if (kind == ProfileImageKind.Photo)
+        {
+            previous = PhotoStorageKey;
+            (PhotoUrl, PhotoStorageKey) = (null, null);
+        }
+        else
+        {
+            previous = BannerStorageKey;
+            (BannerPhotoUrl, BannerStorageKey) = (null, null);
+        }
+
+        return previous;
+    }
+
+    /// <summary>Replaces the profile's skills. The caller checks that each skill exists and is usable.</summary>
+    public void SetSkills(IReadOnlyCollection<Guid> skillIds)
+    {
+        var wanted = skillIds.ToHashSet();
+        _skills.RemoveAll(s => !wanted.Contains(s.SkillId));
+
+        foreach (var skillId in wanted.Where(id => _skills.All(s => s.SkillId != id)))
+            _skills.Add(new UserSkill(Id, skillId));
+    }
+
+    public void ReplaceEducation(IEnumerable<EducationDetails> entries)
+    {
+        _education.Clear();
+        _education.AddRange(entries.Select(e => Users.Education.Create(Id, e)));
+    }
+
+    public void ReplaceCertificates(IEnumerable<CertificateDetails> entries)
+    {
+        _certificates.Clear();
+        _certificates.AddRange(entries.Select(c => Certificate.Create(Id, c)));
+    }
+
+    public void ReplaceSocialLinks(IEnumerable<(SocialPlatform Platform, string Url)> links)
+    {
+        _socialLinks.Clear();
+        _socialLinks.AddRange(links.Select(l => SocialLink.Create(Id, l.Platform, l.Url)));
+    }
 
     public void Block(string reason, DateTime now)
     {
         BlockedAt = now;
-        BlockReason = reason;
+        BlockReason = reason.Trim();
         RevokeAllRefreshTokens(now);
     }
 
@@ -72,4 +187,7 @@ public sealed class User : IdentityUser<Guid>, IAuditable
         foreach (var token in _refreshTokens.Where(t => t.IsActive(now)))
             token.Revoke(now);
     }
+
+    private static string? NullIfEmpty(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

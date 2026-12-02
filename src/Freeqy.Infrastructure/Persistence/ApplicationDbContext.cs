@@ -1,4 +1,5 @@
 using Freeqy.Application.Abstractions.Data;
+using Freeqy.Domain.Catalog;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Users;
 using Microsoft.AspNetCore.Identity;
@@ -11,6 +12,12 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     : IdentityDbContext<User, IdentityRole<Guid>, Guid>(options), IApplicationDbContext
 {
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<UserSkill> UserSkills => Set<UserSkill>();
+
+    public DbSet<Track> Tracks => Set<Track>();
+    public DbSet<Skill> Skills => Set<Skill>();
+    public DbSet<Technology> Technologies => Set<Technology>();
+    public DbSet<Category> Categories => Set<Category>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

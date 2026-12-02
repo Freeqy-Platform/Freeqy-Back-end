@@ -12,6 +12,7 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" />
     <PackageReference Include="AspNet.Security.OAuth.GitHub" />
     <PackageReference Include="MailKit" />
+    <PackageReference Include="CloudinaryDotNet" />
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
   </ItemGroup>
   <ItemGroup>

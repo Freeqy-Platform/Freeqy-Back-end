@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Freeqy.Application.Behaviors;
 using Microsoft.OpenApi;
@@ -22,7 +23,9 @@ public static class PresentationSetup
             options.PipelineBehaviors = [typeof(LoggingBehavior<,>), typeof(ValidationBehavior<,>)];
         });
 
-        services.AddControllers();
+        // Enums travel as their names ("Available", "GitHub"), which keeps the contract readable and stable
+        services.AddControllers()
+            .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         services.AddProblemDetails(options =>
             options.CustomizeProblemDetails = ctx =>
                 ctx.ProblemDetails.Extensions["traceId"] = ctx.HttpContext.TraceIdentifier);
