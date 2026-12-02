@@ -27,7 +27,18 @@ public enum NotificationType
     ProjectMovedToTeam = 13,
 
     /// <summary>One per conversation while unread; new messages update it.</summary>
-    NewMessage = 14
+    NewMessage = 14,
+
+    /// <summary>To the attendees of a new meeting, and to attendees added to an existing one.</summary>
+    MeetingScheduled = 15,
+
+    /// <summary>To the attendees when the details or the time change.</summary>
+    MeetingUpdated = 16,
+
+    MeetingCancelled = 17,
+
+    /// <summary>Sent once, shortly before the meeting starts, to attendees who didn't decline.</summary>
+    MeetingReminder = 18
 }
 
 public static class NotificationTypes
@@ -59,6 +70,7 @@ public sealed class Notification : Entity
     public Guid? ProjectId { get; private set; }
     public Guid? ConversationId { get; private set; }
     public Guid? InvitationId { get; private set; }
+    public Guid? MeetingId { get; private set; }
 
     public string Title { get; private set; } = string.Empty;
     public string Body { get; private set; } = string.Empty;
@@ -85,6 +97,7 @@ public sealed class Notification : Entity
             ProjectId = content.ProjectId,
             ConversationId = content.ConversationId,
             InvitationId = content.InvitationId,
+            MeetingId = content.MeetingId,
             Title = Truncate(content.Title, TitleMaxLength),
             Body = Truncate(content.Body, BodyMaxLength),
             Count = 1,
@@ -131,7 +144,8 @@ public sealed record NotificationContent(
     Guid? TeamId = null,
     Guid? ProjectId = null,
     Guid? ConversationId = null,
-    Guid? InvitationId = null);
+    Guid? InvitationId = null,
+    Guid? MeetingId = null);
 
 /// <summary>A type the user turned off. No row means the type is on.</summary>
 public sealed class NotificationPreference : Entity

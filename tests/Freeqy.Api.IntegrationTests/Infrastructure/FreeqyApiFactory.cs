@@ -45,6 +45,7 @@ public sealed class FreeqyApiFactory : WebApplicationFactory<Program>, IAsyncLif
         builder.UseSetting("Database:SeedAdmin:Password", AdminPassword);
         // Tests run the cleanup themselves, so the job can't delete rows a test is looking at
         builder.UseSetting("Notifications:CleanupEnabled", "false");
+        builder.UseSetting("Meetings:RemindersEnabled", "false");
 
         builder.ConfigureServices(services =>
         {

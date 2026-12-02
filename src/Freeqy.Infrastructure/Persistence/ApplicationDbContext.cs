@@ -1,5 +1,6 @@
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Domain.Catalog;
+using Freeqy.Domain.Meetings;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Messaging;
 using Freeqy.Domain.Notifications;
@@ -38,6 +39,9 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
 
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
+
+    public DbSet<Meeting> Meetings => Set<Meeting>();
+    public DbSet<MeetingAttendee> MeetingAttendees => Set<MeetingAttendee>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
