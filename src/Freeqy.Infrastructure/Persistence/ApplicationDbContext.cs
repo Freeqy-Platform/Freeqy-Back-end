@@ -4,6 +4,7 @@ using Freeqy.Domain.Meetings;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Messaging;
 using Freeqy.Domain.Notifications;
+using Freeqy.Domain.Openings;
 using Freeqy.Domain.Projects;
 using Freeqy.Domain.Teams;
 using Freeqy.Domain.Users;
@@ -42,6 +43,10 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
 
     public DbSet<Meeting> Meetings => Set<Meeting>();
     public DbSet<MeetingAttendee> MeetingAttendees => Set<MeetingAttendee>();
+
+    public DbSet<Opening> Openings => Set<Opening>();
+    public DbSet<OpeningSkill> OpeningSkills => Set<OpeningSkill>();
+    public DbSet<JoinRequest> JoinRequests => Set<JoinRequest>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

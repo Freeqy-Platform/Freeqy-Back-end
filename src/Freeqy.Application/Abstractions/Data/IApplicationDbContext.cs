@@ -2,6 +2,7 @@ using Freeqy.Domain.Catalog;
 using Freeqy.Domain.Meetings;
 using Freeqy.Domain.Messaging;
 using Freeqy.Domain.Notifications;
+using Freeqy.Domain.Openings;
 using Freeqy.Domain.Projects;
 using Freeqy.Domain.Teams;
 using Freeqy.Domain.Users;
@@ -42,6 +43,10 @@ public interface IApplicationDbContext
 
     DbSet<Meeting> Meetings { get; }
     DbSet<MeetingAttendee> MeetingAttendees { get; }
+
+    DbSet<Opening> Openings { get; }
+    DbSet<OpeningSkill> OpeningSkills { get; }
+    DbSet<JoinRequest> JoinRequests { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

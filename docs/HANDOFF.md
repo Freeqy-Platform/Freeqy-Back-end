@@ -1,15 +1,28 @@
-# Handoff: Phase 1 refactor in progress
+# Handoff: Phase 2 in progress
 
-> Last updated 2026-12-02 (Phase 1 cleanup). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
+> Last updated 2026-12-02 (Phase 2.1 Openings and Join Requests). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
 
 ## Where things stand
 
-- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications) and PR #39 (Meetings). The Phase 1 cleanup is in its own PR. Keep working on the same branch and open a new PR per change.
+- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications) PR #39 (Meetings) and PR #40 (Phase 1 cleanup). Phase 2.1 (Openings and Join Requests) is in its own PR. Keep working on the same branch and open a new PR per change.
 - **Phase 0 (hardening the legacy API): done.** Commits `433f6d9` and `aa8e261`.
 - **Phase 1 (Clean Architecture): done.** Every module is ported and merged (Meetings, the last one, in PR #39). The cleanup removed the legacy project.
   - New solution under `src/` (Domain, Application, Infrastructure, Api) and `tests/` (Architecture, Application.UnitTests, Api.IntegrationTests), on .NET 10.
   - The legacy `Freeqy-APIs/` and `Freeqy-APIs.Tests/` projects (net9) are deleted. The solution is now `Freeqy.sln` (only `src/` and `tests/`). The Dockerfile is `src/Freeqy.Api/Dockerfile` (build context: repo root); `compose.yaml` stays at the root so it keeps reading `.env`, and now runs the new API. CI uses only the .NET 10 SDK and also builds the Docker image.
-  - All tests pass: 5 architecture, 111 unit, 91 integration (Testcontainers SQL Server, needs Docker running). The 7 legacy tests went with the legacy project.
+- **Phase 2.1 (Openings and Join Requests): built**, see below. Next is 2.2 (Discovery and Matching).
+- All tests pass: 5 architecture, 124 unit, 99 integration (Testcontainers SQL Server, needs Docker running).
+
+### Openings and Join Requests (what was built, Phase 2.1)
+
+- Domain (`Freeqy.Domain.Openings`): `Opening` (aggregate, never deleted) with `OpeningSkill` and `JoinRequest`. Belongs to a project or a team (`ProjectId`/`TeamId`, check constraint `CK_Openings_Host`). `Title` (100), optional `Description` (2000), `Seats` 1-10, `FilledSeats`, `Status` `Open`/`Filled`/`Closed`, optional `ClosesAt` (UTC), `ClosedAt`. Requests: `Pending`, `Accepted`, `Rejected`, `Withdrawn`, with optional `Message` (1000) and `RejectionReason` (500). A filtered unique index keeps one pending request per user and opening.
+- Access: `OpeningScope.ForProject(project, team)` (from `Project.ActorFor`) and `OpeningScope.ForTeam(team)` (`Team.CanManage`) give members, managers, visibility and the join blockers. Handlers use `OpeningHost.Guard`: anyone who can see the host passes (public outsiders see and apply), private outsiders get 404 (`Project.NotFound`/`Team.NotFound` on host routes, `Opening.NotFound` on `/openings/{id}`, `JoinRequest.NotFound` on request routes). Managing as a non-manager → 403 `Opening.NotAllowed`.
+- Rules: managers create (at most 20 Open/Filled openings per host, `Opening.TooManyActive`), edit, close (pending requests rejected) and reopen (`Opening.Expired` if `closesAt` passed). Seats can't go below the filled ones (`Opening.SeatsBelowFilled`); filling the last seat makes it `Filled` and rejects the other pending requests; raising seats makes it `Open` again. Skills: 1-10, new ones must be approved and active (`Opening.SkillNotFound`); merging a skill moves opening skills too. Archived projects take no new openings or members (`Project.Archived`).
+- Applying: `Opening.AlreadyMember` (including the owning team's Owner/Admins), `Opening.NotOpen` (filled, closed, past `closesAt`), `Opening.AlreadyApplied`, `Project.Full`/`Team.Full`, `Team.TooManyMemberships` (5 teams). The same limits are checked again on accept. Pending requests can still be accepted after `closesAt`.
+- Joining: `Project.AddMemberFromRequest` / `Team.AddMemberFromRequest` add the applicant as `Member` and raise `ProjectMemberJoined`/`TeamMemberJoined`. These events now carry `AddedById` (the inviter or the accepting manager) plus `InvitationId?` and `JoinRequestId?` (exactly one set), so Messaging sync, Meetings and Notifications work for both ways in.
+- `OpeningsController`: `GET/POST /api/v1/projects/{projectId}/openings`, `GET/POST /api/v1/teams/{teamId}/openings` (lists: taking requests by default, `includeClosed=true` for all), `GET /api/v1/openings` (browse: public, non-archived hosts, taking requests; `search`, `skillId`, `hostType`), `GET/PUT /api/v1/openings/{id}`, `POST {id}/close`, `POST {id}/reopen`, `POST {id}/requests` (`{ message? }`, 201), `GET {id}/requests` (managers, `status`, default Pending), `GET /api/v1/openings/requests/mine`, `POST /api/v1/openings/requests/{requestId}/accept|reject|withdraw` (reject takes `{ reason? }`). All routes need auth. Responses carry `myRequest` (the caller's latest request) and, for managers, `pendingRequestCount`.
+- Domain events `JoinRequestCreated`, `JoinRequestRejected` (with `RejectedById` null for automatic rejections) → `NotificationEventsHandler` → new `NotificationType`s `JoinRequestReceived` (to managers), `JoinRequestAccepted` (to the applicant, from the join event), `JoinRequestRejected` (to the applicant). All three can be turned off. `Notification` has new `OpeningId` and `JoinRequestId`.
+- `OpeningHostHandler`: `ProjectDeleted`/`TeamDeleted` close the host's openings and reject pending requests ("The project was deleted."), which notifies the applicants. Failures are logged.
+- Known gaps: withdrawing notifies nobody; openings of a project moved to a team stay with the project; no "matching" score yet (2.2); browse needs a signed-in user.
 
 ### Meetings (what was built)
 
@@ -25,7 +38,7 @@
 ### Notifications (what was built)
 
 - Domain (`Freeqy.Domain.Notifications`): `Notification` (recipient, `NotificationType`, actor, linked `TeamId`/`ProjectId`/`ConversationId`/`InvitationId`, title/body written at creation, `Count`, `CreatedAt`, `OccurredAt`, `ReadAt`) and `NotificationPreference` (one row per type the user changed; no row = on). `NotificationTypes.CanBeDisabled` is false for the two invitation types.
-- Sources: `NotificationEventsHandler` handles `TeamInvitationCreated`, `TeamInvitationDeclined`, `TeamMemberJoined`, `TeamMemberLeft` (removals only), `TeamMemberRoleChanged`, `TeamDeleted`, the same six for projects (`ProjectInvitationCreated`, `ProjectInvitationDeclined`, `ProjectMemberJoined`, `ProjectMemberLeft`, `ProjectMemberRoleChanged`, `ProjectDeleted`), `ProjectMovedToTeam`, `MessagePosted` and `ConversationRead` (reading a conversation reads its message notification). Failures are logged, not thrown.
+- Sources: `NotificationEventsHandler` handles `TeamInvitationCreated`, `TeamInvitationDeclined`, `TeamMemberJoined`, `TeamMemberLeft` (removals only), `TeamMemberRoleChanged`, `TeamDeleted`, the same six for projects (`ProjectInvitationCreated`, `ProjectInvitationDeclined`, `ProjectMemberJoined`, `ProjectMemberLeft`, `ProjectMemberRoleChanged`, `ProjectDeleted`), `ProjectMovedToTeam`, `MessagePosted` and `ConversationRead` (reading a conversation reads its message notification), plus `JoinRequestCreated` and `JoinRequestRejected` since 2.1 (see Openings). Failures are logged, not thrown.
 - Domain event changes: `TeamMemberJoined`/`ProjectMemberJoined` carry `InvitationId` and `InvitedById`; `*MemberLeft` carry `RemovedById` (null when the user left); `TeamMemberRoleChanged` carries `ChangedById`; `TeamDeleted`/`ProjectDeleted` carry `DeletedById` and `MemberIds` (memberships are hard-deleted with them). New: `TeamInvitationDeclined`, `ProjectInvitationDeclined`, `ProjectMemberRoleChanged`.
 - `NotificationDispatcher` (Application) creates, saves and pushes. It never notifies the actor, skips users who turned the type off, and on a failed save removes its unsaved rows from the shared DbContext. `SendForConversationAsync` keeps one unread `NewMessage` notification per recipient and conversation (`Repeat` bumps `Count`, body and `OccurredAt`).
 - `NotificationsController` at `/api/v1/notifications`: `GET` (paginated, `unreadOnly`, latest `OccurredAt` first), `GET unread-count`, `POST {id}/read`, `POST read-all`, `DELETE {id}`, `DELETE` (read ones; `?all=true` for all), `GET/PUT preferences` (PUT takes `{ preferences: [{ type, enabled }] }`, partial). Someone else's notification → 404; turning off an invitation type → 403 `Notification.CannotDisable`, nothing saved.
@@ -76,9 +89,9 @@
 - Move: `POST {id}/move-to-team` (owning user, Owner/Admin of the target team, team under its 10-project limit). The user stays as Lead. Raises `ProjectMovedToTeam`.
 - `ProjectsController` at `/api/v1/projects`: `GET` (visible projects; filters `search`, `status`, `categoryId`, `technologyId`, `teamId`, `ownerUserId`, `mine`), `GET {id}`, `POST`, `PUT {id}`, `PUT {id}/status`, `DELETE {id}`, `POST {id}/move-to-team`, `PUT {id}/members/{userId}/role`, `DELETE {id}/members/{userId}`, `POST {id}/leave`, `GET/POST {id}/invitations`, `DELETE {id}/invitations/{invitationId}`, `GET invitations/mine`, `POST invitations/{id}/accept|decline`.
 - `InvitationStatus` moved to `Freeqy.Domain.Common` (shared by team and project invitations).
-- Domain events `ProjectInvitationCreated`, `ProjectMemberJoined`, `ProjectMovedToTeam` feed the Notifications module.
+- Domain events `ProjectInvitationCreated`, `ProjectMemberJoined`, `ProjectMovedToTeam` feed the Notifications module. Users also join through Openings (2.1).
 - Known gap: a public project owned by a private team shows the team's name and id in `owner`.
-- Not built: project images/showcase (Phase 3), Openings/Join requests (2.1), Supervisor (2.4), legacy timeline/history endpoints (dropped with `UserProjectHistory`).
+- Not built: project images/showcase (Phase 3), Supervisor (2.4), legacy timeline/history endpoints (dropped with `UserProjectHistory`).
 
 ### Teams (what was built)
 
@@ -89,7 +102,24 @@
 - `TeamsController` at `/api/v1/teams`: `GET` (public list, `?mine=true` for mine), `GET {id}`, `POST`, `PUT {id}`, `DELETE {id}`, `PUT {id}/members/{userId}/role`, `DELETE {id}/members/{userId}`, `POST {id}/leave`, `POST {id}/transfer-ownership`, `GET/POST {id}/invitations`, `DELETE {id}/invitations/{invitationId}`, `GET invitations/mine`, `POST invitations/{id}/accept|decline`.
 - Domain events `TeamInvitationCreated` and `TeamMemberJoined` feed the Notifications module.
 - Deleting a team soft-deletes it and hard-deletes its members and invitations. It is refused (409 `Team.HasProjects`) while the team owns live projects.
-- Not built: team avatar/banner (can reuse `IFileStorage`), open join requests (Phase 2.1).
+- Not built: team avatar/banner (can reuse `IFileStorage`). Join requests are in the Openings module (2.1).
+
+## Decisions for Openings and Join Requests (Phase 2.1, answered 2026-12-02)
+
+1. An opening belongs to a project or a team (exactly one).
+2. The people who manage the host create, edit, close and reopen openings: project Owner/Lead (with the owning team's Owner/Admins, through `Project.ActorFor`) or team Owner/Admin (`Team.CanManage`).
+3. Required skills come from the catalog only: approved and active, 1 to 10. Skills already on an opening stay if an admin deactivates them later.
+4. Seats: 1 to 10. Status `Open`/`Filled`/`Closed`. The opening becomes `Filled` by itself when accepted requests reach the seat count, and goes back to `Open` if a manager raises the seats. `Closed` is manual.
+5. Optional `closesAt` date. After it nobody can apply and the opening drops out of lists. Checked when queried, no background job.
+6. Openings of a private project/team are for members only: outsiders get 404 and can't apply. Public host → outsiders see and apply; managing routes → 403.
+7. Join request message is optional (up to 1000 chars). A manager can add an optional rejection reason (up to 500 chars).
+8. One pending request per user per opening (a user can apply to several openings of the same host). The applicant can withdraw it. After rejection or withdrawal they can apply again.
+9. Accepting adds the user as `Member` (project or team). Owners change roles later the usual way.
+10. Limits (30 members per project, 50 per team, 5 teams per user) are checked when applying and when accepting (409). When an opening becomes Filled or Closed, or its project/team is deleted, its pending requests are rejected and the applicants are notified.
+11. Notifications: new request → the host's managers (`JoinRequestReceived`); accepted → the applicant (`JoinRequestAccepted`; the other managers get the usual `*MemberJoined`); rejected (by hand or automatically) → the applicant (`JoinRequestRejected`). Withdrawal notifies nobody.
+12. Join event: `ProjectMemberJoined`/`TeamMemberJoined` keep one event with a required `AddedById` (the inviter or the manager who accepted) plus `InvitationId?` and `JoinRequestId?` (exactly one is set). Messaging and Meetings sync don't change; Notifications pick the text from the source.
+
+Smaller choices made while building (not asked): at most 20 Open/Filled openings per project or team; `JoinRequestReceived` can be turned off (managers still see pending requests in the list); pending requests can be answered after `closesAt`; a closed opening is reopened with `POST reopen`; browsing needs a signed-in user; the requests list defaults to Pending.
 
 ## Decisions for Meetings (answered 2026-12-02)
 
@@ -166,7 +196,16 @@ Team roles (from the roadmap): `Owner`, `Admin`, `Member`.
 
 ~~Cleanup: legacy projects deleted, Dockerfile in `src/Freeqy.Api`, solution renamed to `Freeqy.sln`, CLAUDE.md and CI updated~~
 
-**Next:** Phase 2 (start with 2.1 Openings and Join Requests). Ask the owner the open questions for it first.
+## Phase 2 order
+
+1. ~~2.1 Openings and Join Requests~~
+2. 2.2 Discovery and Matching
+3. 2.3 Tasks and Kanban
+4. 2.4 Milestones, graduation projects, Supervisor
+5. 2.5 Resources and Files
+6. 2.6 Activity Log
+
+**Next:** 2.2 Discovery and Matching. Ask the owner the open questions for it first.
 
 
 ## Conventions in the new code

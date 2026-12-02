@@ -278,6 +278,8 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                     ConversationId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     InvitationId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     MeetingId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    OpeningId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    JoinRequestId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     Title = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
                     Body = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: false),
                     Count = table.Column<int>(type: "int", nullable: false),
@@ -593,6 +595,46 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "Openings",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ProjectId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    TeamId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    CreatedById = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Title = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
+                    Description = table.Column<string>(type: "nvarchar(2000)", maxLength: 2000, nullable: true),
+                    Seats = table.Column<int>(type: "int", nullable: false),
+                    FilledSeats = table.Column<int>(type: "int", nullable: false),
+                    Status = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
+                    ClosesAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    ClosedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Openings", x => x.Id);
+                    table.CheckConstraint("CK_Openings_Host", "([ProjectId] IS NOT NULL AND [TeamId] IS NULL) OR ([ProjectId] IS NULL AND [TeamId] IS NOT NULL)");
+                    table.CheckConstraint("CK_Openings_Seats", "[Seats] BETWEEN 1 AND 10 AND [FilledSeats] BETWEEN 0 AND [Seats]");
+                    table.ForeignKey(
+                        name: "FK_Openings_Projects_ProjectId",
+                        column: x => x.ProjectId,
+                        principalTable: "Projects",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_Openings_Teams_TeamId",
+                        column: x => x.TeamId,
+                        principalTable: "Teams",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_Openings_Users_CreatedById",
+                        column: x => x.CreatedById,
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "ProjectInvitations",
                 columns: table => new
                 {
@@ -785,6 +827,65 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                         onDelete: ReferentialAction.Cascade);
                 });
 
+            migrationBuilder.CreateTable(
+                name: "JoinRequests",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    OpeningId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ApplicantId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Message = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: true),
+                    Status = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    RespondedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    RespondedById = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    RejectionReason = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_JoinRequests", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_JoinRequests_Openings_OpeningId",
+                        column: x => x.OpeningId,
+                        principalTable: "Openings",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_JoinRequests_Users_ApplicantId",
+                        column: x => x.ApplicantId,
+                        principalTable: "Users",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_JoinRequests_Users_RespondedById",
+                        column: x => x.RespondedById,
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
+                name: "OpeningSkills",
+                columns: table => new
+                {
+                    OpeningId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    SkillId = table.Column<Guid>(type: "uniqueidentifier", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_OpeningSkills", x => new { x.OpeningId, x.SkillId });
+                    table.ForeignKey(
+                        name: "FK_OpeningSkills_Openings_OpeningId",
+                        column: x => x.OpeningId,
+                        principalTable: "Openings",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_OpeningSkills_Skills_SkillId",
+                        column: x => x.SkillId,
+                        principalTable: "Skills",
+                        principalColumn: "Id");
+                });
+
             migrationBuilder.CreateIndex(
                 name: "IX_AspNetRoleClaims_RoleId",
                 table: "AspNetRoleClaims",
@@ -856,6 +957,28 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 column: "TeamId",
                 unique: true,
                 filter: "[Type] = 'Team'");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_JoinRequests_ApplicantId_CreatedAt",
+                table: "JoinRequests",
+                columns: new[] { "ApplicantId", "CreatedAt" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_JoinRequests_OnePending",
+                table: "JoinRequests",
+                columns: new[] { "OpeningId", "ApplicantId" },
+                unique: true,
+                filter: "[Status] = 'Pending'");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_JoinRequests_OpeningId_Status",
+                table: "JoinRequests",
+                columns: new[] { "OpeningId", "Status" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_JoinRequests_RespondedById",
+                table: "JoinRequests",
+                column: "RespondedById");
 
             migrationBuilder.CreateIndex(
                 name: "IX_MeetingAttendees_MeetingId_UserId",
@@ -931,6 +1054,31 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 table: "Notifications",
                 columns: new[] { "RecipientId", "ConversationId" },
                 filter: "[ConversationId] IS NOT NULL AND [ReadAt] IS NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Openings_CreatedById",
+                table: "Openings",
+                column: "CreatedById");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Openings_ProjectId_Status",
+                table: "Openings",
+                columns: new[] { "ProjectId", "Status" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Openings_Status_CreatedAt",
+                table: "Openings",
+                columns: new[] { "Status", "CreatedAt" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Openings_TeamId_Status",
+                table: "Openings",
+                columns: new[] { "TeamId", "Status" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_OpeningSkills_SkillId",
+                table: "OpeningSkills",
+                column: "SkillId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_ProjectInvitations_InvitedById",
@@ -1116,6 +1264,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 name: "ConversationParticipants");
 
             migrationBuilder.DropTable(
+                name: "JoinRequests");
+
+            migrationBuilder.DropTable(
                 name: "MeetingAttendees");
 
             migrationBuilder.DropTable(
@@ -1126,6 +1277,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
 
             migrationBuilder.DropTable(
                 name: "Notifications");
+
+            migrationBuilder.DropTable(
+                name: "OpeningSkills");
 
             migrationBuilder.DropTable(
                 name: "ProjectInvitations");
@@ -1165,6 +1319,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
 
             migrationBuilder.DropTable(
                 name: "Conversations");
+
+            migrationBuilder.DropTable(
+                name: "Openings");
 
             migrationBuilder.DropTable(
                 name: "Technologies");

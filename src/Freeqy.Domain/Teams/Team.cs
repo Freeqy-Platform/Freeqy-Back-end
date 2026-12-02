@@ -20,8 +20,12 @@ public enum TeamVisibility
 
 public sealed record TeamInvitationCreated(Guid TeamId, Guid InvitationId, Guid InviteeId, Guid InvitedById) : IDomainEvent;
 
-/// <summary>The user accepted <paramref name="InvitationId"/>, sent by <paramref name="InvitedById"/>.</summary>
-public sealed record TeamMemberJoined(Guid TeamId, Guid UserId, Guid InvitationId, Guid InvitedById) : IDomainEvent;
+/// <summary>
+/// The user joined, by accepting <paramref name="InvitationId"/> or through an accepted <paramref name="JoinRequestId"/>
+/// (exactly one is set). <paramref name="AddedById"/> is the inviter or the manager who accepted the request.
+/// </summary>
+public sealed record TeamMemberJoined(
+    Guid TeamId, Guid UserId, Guid AddedById, Guid? InvitationId = null, Guid? JoinRequestId = null) : IDomainEvent;
 
 public sealed record TeamInvitationDeclined(Guid TeamId, Guid InvitationId, Guid InviteeId, Guid InvitedById) : IDomainEvent;
 
@@ -39,7 +43,7 @@ public sealed record TeamDeleted(Guid TeamId, Guid DeletedById, IReadOnlyList<Gu
 /// A lasting group of users that can own projects. Rules:
 /// <list type="bullet">
 /// <item>Exactly one Owner. The Owner can do everything; Admins manage Members and invitations.</item>
-/// <item>Users join by accepting an invitation (open join requests come later).</item>
+/// <item>Users join by accepting an invitation or through a join request on one of the team's openings.</item>
 /// <item>Per-user limits (teams joined, teams owned) span several teams, so handlers check them.</item>
 /// </list>
 /// </summary>
@@ -149,8 +153,31 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
 
         invitation.Respond(InvitationStatus.Accepted, now);
         _members.Add(TeamMember.Create(Id, userId, invitation.Role, now));
-        Raise(new TeamMemberJoined(Id, userId, invitation.Id, invitation.InvitedById));
+        Raise(new TeamMemberJoined(Id, userId, invitation.InvitedById, InvitationId: invitation.Id));
 
+        return Result.Success();
+    }
+
+    /// <summary>Why <paramref name="userId"/> can't join right now (already a member, full), or null. The per-user limit is the caller's.</summary>
+    public Error? JoinBlocker(Guid userId) =>
+        IsMember(userId) ? TeamErrors.AlreadyMember
+        : _members.Count >= MaxMembers ? TeamErrors.TeamFull
+        : null;
+
+    /// <summary>
+    /// An Owner/Admin accepted <paramref name="joinRequestId"/>: the applicant joins as Member.
+    /// The caller has already checked the per-user team limit.
+    /// </summary>
+    public Result AddMemberFromRequest(Guid actorId, Guid userId, Guid joinRequestId, DateTime now)
+    {
+        if (!CanManage(actorId))
+            return TeamErrors.NotAllowed;
+
+        if (JoinBlocker(userId) is { } blocked)
+            return blocked;
+
+        _members.Add(TeamMember.Create(Id, userId, TeamRole.Member, now));
+        Raise(new TeamMemberJoined(Id, userId, actorId, JoinRequestId: joinRequestId));
         return Result.Success();
     }
 
