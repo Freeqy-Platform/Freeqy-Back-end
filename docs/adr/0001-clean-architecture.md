@@ -30,4 +30,4 @@
 
 ## Migration plan
 
-Modules are ported one at a time into `src/` (see `docs/ROADMAP.md`, Phase 1). The old `Freeqy-APIs` project keeps building until every module is ported, then it is deleted. Until release, the EF migration is regenerated as a single `InitialCreate`.
+Modules are ported one at a time into `src/` (see `docs/ROADMAP.md`, Phase 1). The old `Freeqy-APIs` project kept building until every module was ported and was deleted at the end of Phase 1 (2026-12-02). Until release, the EF migration is regenerated as a single `InitialCreate`.

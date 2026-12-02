@@ -1,15 +1,15 @@
 # Handoff: Phase 1 refactor in progress
 
-> Last updated 2026-12-02 (Meetings). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
+> Last updated 2026-12-02 (Phase 1 cleanup). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
 
 ## Where things stand
 
-- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging) and PR #38 (Notifications). Meetings is in its own PR. Keep working on the same branch and open a new PR per module.
+- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications) and PR #39 (Meetings). The Phase 1 cleanup is in its own PR. Keep working on the same branch and open a new PR per change.
 - **Phase 0 (hardening the legacy API): done.** Commits `433f6d9` and `aa8e261`.
-- **Phase 1 (Clean Architecture): every module is ported.** Foundation + Identity, Catalog + Users/Profile, Teams, Projects, Messaging, Notifications merged; Meetings (the last one) in review. Next: the cleanup step below, in its own PR, after asking the owner.
+- **Phase 1 (Clean Architecture): done.** Every module is ported and merged (Meetings, the last one, in PR #39). The cleanup removed the legacy project.
   - New solution under `src/` (Domain, Application, Infrastructure, Api) and `tests/` (Architecture, Application.UnitTests, Api.IntegrationTests), on .NET 10.
-  - The legacy `Freeqy-APIs/` project (net9) still builds and stays until every module is ported, then gets deleted. `Freeqy-APIs.sln` contains both the legacy and the new projects, so `dotnet test Freeqy-APIs.sln` runs everything.
-  - All tests pass: 5 architecture, 111 unit, 91 integration (Testcontainers SQL Server, needs Docker running), plus 7 legacy.
+  - The legacy `Freeqy-APIs/` and `Freeqy-APIs.Tests/` projects (net9) are deleted. The solution is now `Freeqy.sln` (only `src/` and `tests/`). The Dockerfile is `src/Freeqy.Api/Dockerfile` (build context: repo root); `compose.yaml` stays at the root so it keeps reading `.env`, and now runs the new API. CI uses only the .NET 10 SDK and also builds the Docker image.
+  - All tests pass: 5 architecture, 111 unit, 91 integration (Testcontainers SQL Server, needs Docker running). The 7 legacy tests went with the legacy project.
 
 ### Meetings (what was built)
 
@@ -153,7 +153,7 @@ Team roles (from the roadmap): `Owner`, `Admin`, `Member`.
 3. Cloudinary: keys are available; the owner puts them in user-secrets (`Cloudinary:CloudName/ApiKey/ApiSecret`). Never in the repo or chat.
 4. Tracks: a database table with seeded rows; only admins add, edit or deactivate. No Track Requests.
 
-## Remaining Phase 1 module order
+## Phase 1 module order (done)
 
 1. ~~Identity & Auth~~
 2. ~~Catalog (Admin): Tracks, Skills, Technologies, Categories~~
@@ -164,9 +164,10 @@ Team roles (from the roadmap): `Owner`, `Admin`, `Member`.
 7. ~~Notifications: in-app + SignalR (`/hubs/notifications`) + preferences + cleanup job~~
 8. ~~Meetings: project/team meetings, attendees + RSVP, reminders, notifications~~
 
-**Next:** the cleanup step (ask the owner first, separate PR).
+~~Cleanup: legacy projects deleted, Dockerfile in `src/Freeqy.Api`, solution renamed to `Freeqy.sln`, CLAUDE.md and CI updated~~
 
-When every module is ported: delete `Freeqy-APIs/` and `Freeqy-APIs.Tests/`, move the Dockerfile and compose to `src/Freeqy.Api`, rename the solution, update CLAUDE.md and the CI SDK list.
+**Next:** Phase 2 (start with 2.1 Openings and Join Requests). Ask the owner the open questions for it first.
+
 
 ## Conventions in the new code
 

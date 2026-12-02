@@ -1,28 +1,25 @@
 # Freeqy-Back-end
 
-ASP.NET Core 9 Web API for the Freeqy platform (users, projects, invitations, real-time chat, meetings, notifications, badges).
+ASP.NET Core 10 Web API for the Freeqy platform: users and profiles, teams, projects, invitations, real-time chat, notifications and meetings. Clean Architecture with CQRS; see `docs/adr/0001-clean-architecture.md` and `docs/ROADMAP.md`.
 
 ## Run with Docker
 ```
-cp .env.example .env     # set MSSQL_SA_PASSWORD
+cp .env.example .env     # set MSSQL_SA_PASSWORD and JWT_KEY
 docker compose up --build
 ```
-API: http://localhost:5000 (Swagger in Development). Migrations run on startup when `RUN_MIGRATIONS_ON_STARTUP=true`; startup fails if they fail.
+API: http://localhost:5000 (Swagger in Development, health at `/health`). Migrations are applied on startup (`Database__MigrateOnStartup=true`).
 
 ## Run locally
-Set `ConnectionStrings:DefaultConnection`, `Jwt:Key` and OAuth secrets with `dotnet user-secrets`, then `dotnet run --project Freeqy-APIs`.
+Set `ConnectionStrings:Database`, `Jwt:Key` (32+ characters) and `App:FrontendUrl` with `dotnet user-secrets` in `src/Freeqy.Api` (plus Cloudinary, SMTP and OAuth keys when needed), then:
+```
+dotnet run --project src/Freeqy.Api
+```
 
 ## Tests
-`dotnet test Freeqy-APIs.sln`
+```
+dotnet test Freeqy.sln
+```
+Integration tests start a SQL Server container with Testcontainers, so Docker must be running.
 
 ## Database migrations
-Tools are pinned in `dotnet-tools.json` (`dotnet tool restore`).
-```
-dotnet ef migrations add <Name> --project Freeqy-APIs -o Migrations
-dotnet ef database update --project Freeqy-APIs
-```
-**Existing databases** (created before the migrations were committed) already contain the schema. Mark the baseline as applied instead of re-running it:
-```sql
-INSERT INTO [__EFMigrationsHistory] (MigrationId, ProductVersion) VALUES (N'20261201233407_InitialCreate', N'9.0.10');
-```
-(The older history ids in `Freeqy-APIs/seed_migration_history.sql` are obsolete and can be removed from that table.)
+Tools are pinned in `dotnet-tools.json` (`dotnet tool restore`). There is no production data yet, so the schema is a single `InitialCreate` migration that is regenerated when the model changes (see `docs/HANDOFF.md`).
