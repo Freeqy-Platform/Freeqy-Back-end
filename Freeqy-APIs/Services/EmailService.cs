@@ -1,4 +1,4 @@
-using Freeqy_APIs.Configrautions;
+using Freeqy_APIs.Configurations;
 using Freeqy_APIs.Services.EmailTemplates;
 using MailKit.Net.Smtp;
 using MailKit.Security;

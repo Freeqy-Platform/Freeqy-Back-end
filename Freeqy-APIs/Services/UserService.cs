@@ -153,6 +153,12 @@ public class UserService(
 		return Result.Success(BuildUserProfileResponse(response));
 	}
 
+	/// <summary>
+	/// Strips contact details before a profile is shown to someone other than its owner.
+	/// </summary>
+	private static UserProfileResponse ToPublicProfile(UserProfileResponse profile) =>
+		profile with { Email = null, PhoneNumber = null };
+
 	private UserProfileResponse BuildUserProfileResponse(ApplicationUser user)
 	{
 		var httpContext = _httpContextAccessor.HttpContext;
@@ -240,7 +246,7 @@ public class UserService(
 		if (user is null)
 			return Result.Failure<UserProfileResponse>(UserErrors.UserNotFound);
 
-		return Result.Success(BuildUserProfileResponse(user));
+		return Result.Success(ToPublicProfile(BuildUserProfileResponse(user)));
 	}
 
 	public async Task<Result<IEnumerable<UserProfileResponse>>> GetAllAsync(UserProfileRequestFilter profileRequestFilter, CancellationToken cancellationToken = default)
@@ -269,7 +275,7 @@ public class UserService(
 			.Include(u => u.SocialMediaLinks)
 			.ToListAsync(cancellationToken);
 
-		var userResponses = users.Select(BuildUserProfileResponse);
+		var userResponses = users.Select(u => ToPublicProfile(BuildUserProfileResponse(u)));
 
 		return Result.Success<IEnumerable<UserProfileResponse>>(userResponses);
 	}
@@ -866,7 +872,7 @@ public class UserService(
 			.ProjectToType<UserProfileResponse>()
 			.SingleAsync(cancellationToken);
 
-		return Result.Success(userProfile);
+		return Result.Success(ToPublicProfile(userProfile));
 	}
 
 	public async Task<Result<UserProfileResponse>> UpdatePhoneNumberAsync(string userId, UpdatePhoneNumberRequest request, CancellationToken cancellationToken = default)

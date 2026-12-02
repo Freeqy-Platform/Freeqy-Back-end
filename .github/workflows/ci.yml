@@ -1,0 +1,19 @@
+name: CI
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          # 9.0 for the legacy Freeqy-APIs project until it's removed; 10.0 for src/ and tests/
+          dotnet-version: |
+            9.0.x
+            10.0.x
+      - run: dotnet restore Freeqy-APIs.sln
+      - run: dotnet build Freeqy-APIs.sln -c Release --no-restore
+      - run: dotnet test Freeqy-APIs.sln -c Release --no-build

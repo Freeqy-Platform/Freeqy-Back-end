@@ -7,11 +7,11 @@ public interface IMeetingService
 {
     Task<Result<MeetingResponse>> CreateMeetingAsync(CreateMeetingRequest request, string userId, CancellationToken cancellationToken = default);
 
-    Task<Result<MeetingResponse>> GetMeetingByIdAsync(string meetingId, CancellationToken cancellationToken = default);
+    Task<Result<MeetingResponse>> GetMeetingByIdAsync(string meetingId, string userId, CancellationToken cancellationToken = default);
 
-    Task<Result<List<MeetingResponse>>> GetMeetingsByProjectIdAsync(string projectId, CancellationToken cancellationToken = default);
+    Task<Result<List<MeetingResponse>>> GetMeetingsByProjectIdAsync(string projectId, string userId, CancellationToken cancellationToken = default);
 
-    Task<Result<List<MeetingResponse>>> GetUpcomingMeetingsForProjectAsync(string projectId, CancellationToken cancellationToken = default);
+    Task<Result<List<MeetingResponse>>> GetUpcomingMeetingsForProjectAsync(string projectId, string userId, CancellationToken cancellationToken = default);
 
     Task<Result<MeetingResponse>> UpdateMeetingAsync(string meetingId, UpdateMeetingRequest request, string userId, CancellationToken cancellationToken = default);
 

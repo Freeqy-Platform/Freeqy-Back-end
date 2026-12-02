@@ -68,7 +68,6 @@ packages/
 # ---------------------------
 # Entity Framework / Migrations cache
 # ---------------------------
-Migrations/
 
 # ---------------------------
 # Configuration files
@@ -113,3 +112,5 @@ desktop.ini
 # Me
 # ---------------------------
 global.json
+# local env
+.env

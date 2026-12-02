@@ -7,7 +7,7 @@ namespace Freeqy_APIs.Services;
 
 public interface IProjectService
 {
-    Task<Result<PaginatedList<ProjectListItemResponse>>> GetProjectsAsync(ProjectRequestFilter filter, CancellationToken cancellationToken = default);
+    Task<Result<PaginatedList<ProjectListItemResponse>>> GetProjectsAsync(ProjectRequestFilter filter, string? viewerId, CancellationToken cancellationToken = default);
 
     Task<Result<TechnologyResponse>> AddTechnologyAsync(TechnologyRequest request,
         CancellationToken cancellationToken = default);
@@ -43,12 +43,12 @@ public interface IProjectService
     public Task<Result> RemoveMemberFromProject(string projectId, string userId, string memberId,
         CancellationToken cancellationToken = default);
         
-    public Task<Result<ProjectItemRespone>> GetProjectByIdAsync(string id,CancellationToken cancellationToken = default);
+    public Task<Result<ProjectItemRespone>> GetProjectByIdAsync(string id, string? viewerId, CancellationToken cancellationToken = default);
 
     Task<Result> ChangeProjectStatusAsync(string userId, string id, ChangeProjectStatusRequest request,
         CancellationToken cancellationToken = default);
 
-    Task<Result<ProjectMembersResponse>> GetProjectMembersAsync(string projectId, CancellationToken cancellationToken = default);
+    Task<Result<ProjectMembersResponse>> GetProjectMembersAsync(string projectId, string? viewerId, CancellationToken cancellationToken = default);
 
     Task<Result> UpdateMemberRoleAsync(string projectId, string userId, string memberId, UpdateMemberRoleRequest request, CancellationToken cancellationToken = default);
 }

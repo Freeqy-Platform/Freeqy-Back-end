@@ -1,0 +1,187 @@
+# Freeqy Back-end Roadmap
+
+> آخر تحديث: 2026-12-02. المالك: back-end (مطور واحد). الهدف: تجهيز المنصة للنشر العام، وبعدها التوسع للفريلانس.
+
+## الرؤية
+
+- **دلوقتي:** طلاب وخريجين يلاقوا فريق أو مشروع (مشاريع تخرج، مشاريع للـ CV)، ويتعاونوا عليه بـ Tasks ورسائل واجتماعات و Milestones.
+- **بعدين:** فرق دائمة تشتغل فريلانس، وعملاء ينشروا شغل، وعقود ودفع (Paymob + Stripe).
+
+## القرارات المتفق عليها
+
+| الموضوع | القرار |
+|---|---|
+| Architecture | **Clean Architecture** كـ big refactor قبل أي feature جديدة |
+| Application layer | **CQRS** (Command/Query + Handler) و pipeline behaviors. المكتبة: `Mediator` (martinothamar, MIT, source-generated) بدل MediatR (بقت مدفوعة تجارياً) |
+| API contract | مفيش frontend لسه، فالـ routes والـ responses تتغير بحرية |
+| Team | كيان مستقل **من المرحلة 1**، والمشروع ينتمي لـ Team أو لمستخدم |
+| مشاريع التخرج | Supervisor role، و template جاهز للـ milestones، وبيانات الجامعة/الكلية/سنة التخرج في البروفايل |
+| تخزين الملفات | **Cloudinary** خلف interface اسمها `IFileStorage` |
+| الدفع (مستقبلاً) | **Paymob** (مصر) و **Stripe Connect** (دولي)، الاتنين خلف `IPaymentGateway` |
+| Features هتتشال | Track Requests flow، و Badges و BadgeAssignmentJob، و Read receipts لكل رسالة (تتبدل بـ `LastReadAt` لكل مشارك) |
+| Features هتفضل | Project Channels، و DMs، و Meetings، و Notifications |
+
+**افتراض محتاج تأكيد:** مفيش داتا production، فمسموح نمسح الـ migrations ونبدأ بـ `InitialCreate` جديد بعد الـ refactor.
+
+---
+
+## المرحلة 0: Hardening سريع على الكود الحالي (2-3 أيام)
+
+الهدف: نقفل الثغرات قبل أي نشر، حتى لو الكود هيتنقل بعدين. كل بند هنا لازم يتنقل معانا للـ architecture الجديدة كـ test.
+
+- [x] Commit الشغل الموجود على `chore/remove-ai-and-hardening` (شيل الـ AI، وتصحيح أسماء `Configurations` و `Persistence` و `DependencyInjection`).
+- [x] `GET /projects`: يرجّع `Public` بس، إلا لو الـ caller عضو أو owner. ومفيش أي حد غير الأعضاء يقدر يفلتر بـ `Private`.
+- [x] `GET /projects/{id}`: يستبعد المحذوف soft-delete، ويمنع الـ Private عن غير الأعضاء.
+- [x] Meetings: `[Authorize]` على كل الـ endpoints، وشيك عضوية في الـ GET. وصاحب المشروع يقدر يعدّل ويمسح أي meeting.
+- [x] Public profile منفصل (من غير email و phone). البيانات الكاملة في `GET /users/me` بس.
+- [x] `POST /projects/categories` و `POST /projects/technologies` للـ Admin بس.
+- [x] `PUT /projects/{id}` يتحط عليه `[Authorize]`. و `ChangeProjectStatus` يستخدم `GetActiveProjects` ويرجّع `Forbidden` مش `NoAuthenticate`.
+- [x] CORS: الـ origins تتقري من config (`Cors:AllowedOrigins`).
+- [x] SignalR:
+  - `OnMessageReceived` يقرا `access_token` للـ path `/hubs/*`.
+  - typing يتبعت لـ group المحادثة بس، و presence لجهات الاتصال أو أعضاء المحادثات بس.
+  - الشيك إن المستخدم participant قبل ما يتضاف للـ group.
+- [x] تحديث MailKit لـ 4.18.2 (ثغرة GHSA-9j88).
+- [x] Global exception handler (`IExceptionHandler` و ProblemDetails) و `/health`.
+- [x] compose: `ASPNETCORE_ENVIRONMENT` و `JWT_KEY` بيتقروا من `.env`، و 1433 مربوط على `127.0.0.1` بس. (Development فضل الـ default للتشغيل المحلي؛ أي نشر عام لازم يبقى Production.)
+
+---
+
+## المرحلة 1: Clean Architecture Refactor (3-5 أسابيع)
+
+### هيكل الـ Solution
+
+```
+src/
+  Freeqy.Domain/          Entities, Value Objects, Enums, Domain Events, Domain Errors. مفيش أي dependency.
+  Freeqy.Application/     Features/<Module>/<UseCase>/{Command|Query, Handler, Validator, Response}
+                          Abstractions: IApplicationDbContext, ICurrentUser, IFileStorage, IEmailSender,
+                                        IRealtimeNotifier, IDateTimeProvider, IJwtProvider
+                          Behaviors: Validation, Logging, Transaction (UnitOfWork), Authorization
+  Freeqy.Infrastructure/  EF Core (DbContext + Configurations + Migrations), Identity, JWT, OAuth,
+                          MailKit, Cloudinary, SignalR notifier, Background jobs (Outbox, cleanup)
+  Freeqy.Api/             Controllers (رفيعة: ترسل Command/Query بس), Hubs, Middleware, Program.cs
+tests/
+  Freeqy.Domain.UnitTests/
+  Freeqy.Application.UnitTests/
+  Freeqy.Api.IntegrationTests/      WebApplicationFactory + Testcontainers (SQL Server)
+  Freeqy.ArchitectureTests/         NetArchTest: Domain ما يعتمدش على حاجة، و Application ما يعتمدش على Infrastructure
+```
+
+### قرارات تقنية داخل الـ refactor
+
+- **Data access:** `IApplicationDbContext` بيعرض DbSets للـ Application، من غير Generic Repository. ده أبسط لمطور واحد ومتوافق مع Clean Architecture بشكل عملي.
+- **IDs:** `Guid` (v7) كنوع حقيقي في كل الـ entities، بدل `string` و `int` و `long` المختلطين. والـ strongly-typed IDs اختيارية.
+- **Domain model غني:** القواعد جوه الـ entity. مثلاً `Project.AddMember()` و `Project.ChangeStatus()` و `Team.Invite()` بترجع `Result` بدل ما المنطق يبقى في الـ services.
+- **Authorization مركزي:**
+  - أدوار المشروع enum: `Owner`، `Lead`، `Member`، `Supervisor`.
+  - أدوار الـ Team enum: `Owner`، `Admin`، `Member`.
+  - `IProjectAccessService` و `IAuthorizedRequest` behavior بيعمل الشيك قبل الـ handler.
+- **Domain Events و Outbox:** الـ notifications والـ realtime والإيميلات تتبعت من event handlers بدل ما تتنادى جوه كل service.
+- **Soft delete:** global query filter على `ISoftDeletable`. و `CreatedAt`/`UpdatedAt` بـ interceptor (`IAuditable`).
+- **Pagination و Search:** كل الـ lists paginated (فيه `GET /users` مش paginated دلوقتي).
+- **Logging:** Serilog structured logging، و correlation id.
+
+### ترتيب نقل الـ Modules
+
+كل module يتنقل كامل ومعاه integration tests قبل اللي بعده.
+
+1. **Identity & Auth:** register، login، refresh، OAuth Google/GitHub، confirm email، reset password. ✅ (الأساس + Identity، شوف docs/adr/0001-clean-architecture.md)
+2. **Users/Profile:** profile، الصور على Cloudinary، skills، education، certificates، social links، track (قائمة ثابتة)، والحقول الجديدة: `University`، `Faculty`، `GraduationYear`، `IsStudent`.
+3. **Catalog (Admin):** Tracks، Skills، Technologies، Categories.
+4. **Teams (جديد):** Team، TeamMember، دعوات الفريق.
+5. **Projects:** CRUD، visibility، status، members، invitations. المشروع `OwnerType`: User أو Team.
+6. **Messaging:** DMs، محادثة الفريق والمشروع، Channels، و `LastReadAt` بدل read receipts.
+7. **Notifications:** In-app و SignalR و preferences.
+8. **Meetings**
+
+**هيتشال وما يتنقلش:** TrackRequests، Badges و BadgeAssignmentJob، MessageReadReceipts، Tags/UserTags، `UserProjectHistory` (يتبدل بـ Activity log في المرحلة 2).
+
+### Definition of Done للمرحلة
+
+- كل الـ endpoints شغالة على الهيكل الجديد، و `Freeqy-APIs` القديم اتمسح.
+- الـ architecture tests ناجحة، و integration tests لكل module (على الأقل: happy path، وunauthorized، وforbidden).
+- CI بيشغّل الـ tests كلها، والـ Docker image بيتبني.
+
+---
+
+## المرحلة 2: Features التعاون والـ Team Finding (4-6 أسابيع)
+
+### 2.1 Openings و Join Requests (أعلى أولوية)
+
+- `ProjectOpening`: Title (مثلاً "Flutter Developer")، Skills مطلوبة، عدد، Status (Open/Filled/Closed).
+- `JoinRequest`: المستخدم يقدّم على Opening برسالة. الـ Owner/Lead يقبل أو يرفض، وده بيعمل notification و domain event.
+- نفس الفكرة للـ Team: "Team بتدوّر على عضو".
+
+### 2.2 Discovery و Matching (من غير AI)
+
+- بحث في المشاريع بالـ keyword والـ category والـ technology والـ skills المطلوبة والجامعة. Full-text search على SQL Server.
+- "مشاريع مناسبة ليك": score حسب تطابق skills المستخدم مع skills الـ Openings.
+- "أعضاء مقترحين": العكس، و filter بنفس الجامعة/الكلية.
+
+### 2.3 Tasks و Kanban
+
+- `TaskItem`: Title، Description، Assignees، Status (Todo/InProgress/Review/Done)، Priority، DueDate، Labels، Order (للـ drag & drop).
+- `TaskComment`، و Checklist items، وربط Task بـ Milestone.
+- Realtime update للـ board عن طريق SignalR group لكل مشروع.
+
+### 2.4 Milestones و مشاريع التخرج
+
+- `Milestone`: Title، DueDate، Status، Deliverables.
+- `ProjectType`: Graduation / Personal / Freelance. مشروع Graduation بيتعمل له template milestones تلقائي: Proposal، SRS، Design، Implementation، Documentation، Demo، Defense.
+- **Supervisor:**
+  - يتدعى بالإيميل، ويقدر يقرا كل حاجة في المشروع.
+  - يعلّق على الـ Milestones ويعمل لها Approve.
+  - ما يقدرش يعدّل Tasks.
+
+### 2.5 Resources و Files
+
+- `ProjectResource`: لينك (GitHub، Figma، Drive) أو ملف مرفوع على Cloudinary، مع حد للحجم و whitelist للأنواع.
+- مرفقات في الرسائل والـ Tasks.
+
+### 2.6 Activity Log
+
+- `ActivityEntry` لكل مشروع (task done، member joined، milestone approved). بيغذي الـ feed والـ portfolio.
+
+---
+
+## المرحلة 3: Portfolio وتجهيز النشر العام (2-3 أسابيع)
+
+- **Public Portfolio:**
+  - صفحة public للمستخدم (slug)، فيها المشاريع المكتملة، والدور، والمساهمة (عدد الـ tasks والـ milestones)، والـ technologies.
+  - Endorsement من الـ Lead أو الـ Supervisor على مساهمة العضو.
+  - صفحة Showcase للمشروع المكتمل: وصف، صور، لينك demo و repo.
+- **Moderation و Trust:** report (مستخدم، مشروع، رسالة)، و block بين المستخدمين، و admin dashboard endpoints، و rate limits مراجعة.
+- **Production readiness:**
+  - Secrets في env أو Key Vault.
+  - HTTPS، و security headers.
+  - Backups للداتابيز، و monitoring (OpenTelemetry، و Seq أو App Insights).
+  - Email templates نهائية.
+  - شروط الاستخدام والخصوصية: الـ endpoint لقبولها، وتصدير الحساب ومسحه.
+- **Deploy:** Docker و CI/CD (build، test، push image، deploy) على staging ثم production.
+
+---
+
+## المرحلة 4: الفريلانس (بعد النشر وجمع feedback)
+
+- **Client:** نوع حساب أو role، و Organization اختيارية، وبروفايل عميل.
+- **Job Posting:** Title، Description، Skills، Budget (fixed/hourly)، Deadline، Visibility.
+- **Proposal:** من فرد أو Team، فيه سعر ومدة و milestones مقترحة ورسالة.
+- **Contract:** يتعمل من Proposal مقبول، و Milestones بمبالغ، و Status workflow (Active، Submitted، Approved، Disputed، Completed).
+- **Payments:**
+  - `IPaymentGateway` وتحته implementation لـ Paymob (EGP، wallets، cards) و Stripe Connect (دولي و payouts).
+  - Escrow لكل milestone: الفلوس تتحجز عند البداية وتتحرر عند الـ approval.
+  - Webhooks idempotent، و ledger داخلي للمعاملات.
+- **Reviews و Ratings:** في الاتجاهين بعد العقد، وتأثيرها على الـ ranking في البحث.
+- **Verification:** توثيق الإيميل والتليفون، وبعدين KYC للدفع (حسب متطلبات Paymob و Stripe).
+- **Disputes:** فتح نزاع على milestone، وتدخل الأدمن.
+
+---
+
+## أسئلة مفتوحة (هتتسأل وقت ما نوصلها)
+
+- هل فيه داتا حقيقية على أي سيرفر لازم نحافظ عليها، ولا نبدأ migrations من الصفر؟
+- الـ Team: مستخدم يقدر يكون في كام Team؟ والمشروع ممكن يتنقل من مستخدم لـ Team؟
+- الـ Supervisor: لازم يكون حسابه موثّق (إيميل جامعي)؟
+- العمولة على الفريلانس: نسبة من العميل، ولا من الفريق، ولا الاتنين؟
+- Hosting المستهدف للنشر (Azure، أو VPS، أو غيره)؟ ده بيأثر على الـ monitoring والـ secrets.

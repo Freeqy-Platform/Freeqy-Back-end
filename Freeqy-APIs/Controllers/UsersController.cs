@@ -523,7 +523,7 @@ public class UsersController(IUserService userService) : ControllerBase
 	/// <response code="401">Unauthorized - user is not authenticated.</response>
 	/// <response code="403">Forbidden - user is not an admin.</response>
 	[HttpGet("track-requests")]
-	[Authorize(Roles = "Admin")]
+	[Authorize(Roles = DefaultRoles.Admin)]
 	[ProducesResponseType(StatusCodes.Status200OK)]
 	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
 	[ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -546,7 +546,7 @@ public class UsersController(IUserService userService) : ControllerBase
 	/// <response code="403">Forbidden - user is not an admin.</response>
 	/// <response code="404">Not found - track request not found.</response>
 	[HttpPost("track-requests/approve")]
-	[Authorize(Roles = "Admin")]
+	[Authorize(Roles = DefaultRoles.Admin)]
 	[ProducesResponseType(StatusCodes.Status204NoContent)]
 	[ProducesResponseType(StatusCodes.Status400BadRequest)]
 	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -571,7 +571,7 @@ public class UsersController(IUserService userService) : ControllerBase
 	/// <response code="403">Forbidden - user is not an admin.</response>
 	/// <response code="404">Not found - track request not found.</response>
 	[HttpPost("track-requests/reject")]
-	[Authorize(Roles = "Admin")]
+	[Authorize(Roles = DefaultRoles.Admin)]
 	[ProducesResponseType(StatusCodes.Status204NoContent)]
 	[ProducesResponseType(StatusCodes.Status400BadRequest)]
 	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -650,7 +650,7 @@ public class UsersController(IUserService userService) : ControllerBase
 	}
 
 	[HttpPost("")]
-	[Authorize(Roles = "Admin")]
+	[Authorize(Roles = DefaultRoles.Admin)]
 	public async Task<IActionResult> CreateUser([FromBody] CreateUserRequest request, CancellationToken cancellationToken)
 	{
 		var result = await _userService.CreateUserAsync(request, cancellationToken);
@@ -660,7 +660,7 @@ public class UsersController(IUserService userService) : ControllerBase
 	}
 
 	[HttpDelete("{id}")]
-	[Authorize(Roles = "Admin")]
+	[Authorize(Roles = DefaultRoles.Admin)]
 	public async Task<IActionResult> DeleteUser(string id, CancellationToken cancellationToken)
 	{
 		var result = await _userService.DeleteUserAsync(User.GetUserId()!, id, cancellationToken);
@@ -668,7 +668,7 @@ public class UsersController(IUserService userService) : ControllerBase
 	}
 
 	[HttpPost("{id}/block")]
-	[Authorize(Roles = "Admin")]
+	[Authorize(Roles = DefaultRoles.Admin)]
 	public async Task<IActionResult> BlockUser(string id, [FromBody] BlockUserRequest request, CancellationToken cancellationToken)
 	{
 		var result = await _userService.BlockUserAsync(User.GetUserId()!, id, request, cancellationToken);
@@ -676,7 +676,7 @@ public class UsersController(IUserService userService) : ControllerBase
 	}
 
 	[HttpPost("{id}/unblock")]
-	[Authorize(Roles = "Admin")]
+	[Authorize(Roles = DefaultRoles.Admin)]
 	public async Task<IActionResult> UnblockUser(string id, CancellationToken cancellationToken)
 	{
 		var result = await _userService.UnblockUserAsync(User.GetUserId()!, id, cancellationToken);
