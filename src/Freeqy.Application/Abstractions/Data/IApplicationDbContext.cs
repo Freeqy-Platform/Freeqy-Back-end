@@ -1,4 +1,5 @@
 using Freeqy.Domain.Catalog;
+using Freeqy.Domain.Messaging;
 using Freeqy.Domain.Projects;
 using Freeqy.Domain.Teams;
 using Freeqy.Domain.Users;
@@ -29,6 +30,10 @@ public interface IApplicationDbContext
     DbSet<ProjectMember> ProjectMembers { get; }
     DbSet<ProjectInvitation> ProjectInvitations { get; }
     DbSet<ProjectTechnology> ProjectTechnologies { get; }
+
+    DbSet<Conversation> Conversations { get; }
+    DbSet<ConversationParticipant> ConversationParticipants { get; }
+    DbSet<Message> Messages { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

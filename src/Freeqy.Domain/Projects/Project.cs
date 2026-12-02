@@ -47,6 +47,13 @@ public sealed record ProjectMemberJoined(Guid ProjectId, Guid UserId) : IDomainE
 
 public sealed record ProjectMovedToTeam(Guid ProjectId, Guid FromUserId, Guid TeamId) : IDomainEvent;
 
+public sealed record ProjectCreated(Guid ProjectId) : IDomainEvent;
+
+/// <summary>The user left or was removed.</summary>
+public sealed record ProjectMemberLeft(Guid ProjectId, Guid UserId) : IDomainEvent;
+
+public sealed record ProjectDeleted(Guid ProjectId) : IDomainEvent;
+
 /// <summary>
 /// What a user may do in a project. Only <see cref="Project.ActorFor"/> creates one, so the
 /// team-manager rule for team-owned projects is applied in a single place.
@@ -126,6 +133,7 @@ public sealed class Project : Entity, IAuditable, ISoftDeletable
         var project = new Project { OwnerType = ProjectOwnerType.User, OwnerUserId = ownerId, Status = ProjectStatus.Planning };
         project.SetDetails(details);
         project._members.Add(ProjectMember.Create(project.Id, ownerId, ProjectRole.Owner, now));
+        project.Raise(new ProjectCreated(project.Id));
         return project;
     }
 
@@ -138,6 +146,7 @@ public sealed class Project : Entity, IAuditable, ISoftDeletable
         var project = new Project { OwnerType = ProjectOwnerType.Team, OwnerTeamId = team.Id, Status = ProjectStatus.Planning };
         project.SetDetails(details);
         project._members.Add(ProjectMember.Create(project.Id, creatorId, ProjectRole.Lead, now));
+        project.Raise(new ProjectCreated(project.Id));
         return project;
     }
 
@@ -309,6 +318,7 @@ public sealed class Project : Entity, IAuditable, ISoftDeletable
             return ProjectErrors.NotAllowed;
 
         _members.Remove(member);
+        Raise(new ProjectMemberLeft(Id, memberId));
         return Result.Success();
     }
 
@@ -322,6 +332,7 @@ public sealed class Project : Entity, IAuditable, ISoftDeletable
             return ProjectErrors.OwnerCannotLeave;
 
         _members.Remove(member);
+        Raise(new ProjectMemberLeft(Id, userId));
         return Result.Success();
     }
 
@@ -331,6 +342,7 @@ public sealed class Project : Entity, IAuditable, ISoftDeletable
             return ProjectErrors.NotAllowed;
 
         // The persistence layer turns the delete into a soft delete
+        Raise(new ProjectDeleted(Id));
         return Result.Success();
     }
 

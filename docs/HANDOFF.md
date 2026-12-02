@@ -1,15 +1,27 @@
 # Handoff: Phase 1 refactor in progress
 
-> Last updated 2026-12-02. Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
+> Last updated 2026-12-02 (Messaging). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
 
 ## Where things stand
 
-- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users) and PR #35 (Teams). Keep working on the same branch and open a new PR per module.
+- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams) and PR #36 (Projects). Messaging is on the branch in its own PR. Keep working on the same branch and open a new PR per module.
 - **Phase 0 (hardening the legacy API): done.** Commits `433f6d9` and `aa8e261`.
-- **Phase 1 (Clean Architecture): foundation + Identity, Catalog + Users/Profile, Teams, Projects done.** Projects is on the branch in its own PR.
+- **Phase 1 (Clean Architecture): foundation + Identity, Catalog + Users/Profile, Teams, Projects, Messaging done.** Messaging is in its own PR; the rest is merged.
   - New solution under `src/` (Domain, Application, Infrastructure, Api) and `tests/` (Architecture, Application.UnitTests, Api.IntegrationTests), on .NET 10.
   - The legacy `Freeqy-APIs/` project (net9) still builds and stays until every module is ported, then gets deleted. `Freeqy-APIs.sln` contains both the legacy and the new projects, so `dotnet test Freeqy-APIs.sln` runs everything.
-  - All tests pass: 5 architecture, 65 unit, 51 integration (Testcontainers SQL Server, needs Docker running), plus 7 legacy.
+  - All tests pass: 5 architecture, 81 unit, 65 integration (Testcontainers SQL Server, needs Docker running), plus 7 legacy.
+
+### Messaging (what was built)
+
+- Domain (`Freeqy.Domain.Messaging`): `Conversation` (aggregate) with `ConversationParticipant`, and `Message` kept outside the aggregate. `ConversationType`: `Direct`, `Team`, `Project` (#general), `Channel` (public or private).
+- Participants are never deleted: leaving sets `LeftAt`, which makes the conversation read-only for them and limits their history (and unread count) to messages sent up to then. Rejoining clears it and restores the full history. Read state is `LastReadAt` per participant (starts at the join time).
+- Membership sync: `ConversationSync` recomputes participants from team/project membership, so it is idempotent. `ConversationMembershipHandler` runs it on `TeamCreated`, `TeamMemberJoined`, `TeamMemberLeft`, `TeamMemberRoleChanged`, `TeamDeleted`, `ProjectCreated`, `ProjectMemberJoined`, `ProjectMemberLeft`, `ProjectMovedToTeam`, `ProjectDeleted` (the ones without "Joined"/"MovedToTeam" are new in this module). Team changes also resync the team's projects (team Owner/Admins are project participants). A failed sync is logged, not thrown (the membership change is already committed); `GET teams/{id}/conversation` and `GET projects/{id}/channels` run the sync too, which repairs drift.
+- These are the first domain event handlers: they run inside `DomainEventsInterceptor` after the first `SaveChanges`, on the same scoped DbContext, and call `SaveChanges` again.
+- `ConversationsController` at `/api/v1/conversations`: `GET` (mine, paginated, `type` filter, unread count + last message), `GET {id}`, `POST direct` (get-or-create, unique `DirectKey`), `POST {id}/read`, `GET {id}/messages?before=&limit=` (newest page first, items oldest first, `nextBefore` cursor), `POST {id}/messages`, `PUT/DELETE {id}/messages/{messageId}`. Plus `GET /api/v1/teams/{teamId}/conversation`.
+- `ProjectChannelsController` at `/api/v1/projects/{projectId}/channels`: `GET`, `POST` (Owner/Lead; max 20 live channels; names unique among live channels, `general` reserved; spaces become dashes), `PUT {channelId}`, `POST {channelId}/archive` (frees the name), `POST {channelId}/members`, `DELETE {channelId}/members/{userId}` (private channels; members can remove themselves).
+- Errors: not a participant → 404; read-only (left or archived) → 403 `Conversation.ReadOnly`; someone else's message → 403; after 15 minutes → 409 `Message.EditWindowClosed`. Project/team outsiders follow the module rules (private → 404, public → 403).
+- SignalR: `ChatHub` at `/hubs/chat` (`[Authorize]`, token via `access_token` query on `/hubs`). `SubClaimUserIdProvider` uses `sub`. Client methods: `JoinConversation`, `LeaveConversation`, `Typing` (active participants only, else `HubException`). Server events: `MessageReceived`, `MessageEdited`, `MessageDeleted`, `ConversationRead`, `UserTyping` (to the group), `AddedToConversation`, `RemovedFromConversation` (to the user). Messages are sent through REST, not the hub. `SignalRChatNotifier` implements `IChatNotifier`; `ChatConnections` tracks connections per user in memory to take removed participants out of groups (single instance only; scale-out needs a backplane).
+- Known gaps: no attachments (Phase 2.5), no user-to-user block (Phase 3), no notification on new messages (Notifications module). `Messages.SenderId` has no cascade, so a user with messages can't be hard-deleted (account deletion is Phase 3).
 
 ### Catalog + Users/Profile (what was built)
 
@@ -57,6 +69,17 @@
 - Deleting a team soft-deletes it and hard-deletes its members and invitations. It is refused (409 `Team.HasProjects`) while the team owns live projects.
 - Not built: team avatar/banner (can reuse `IFileStorage`), open join requests (Phase 2.1).
 
+## Decisions for Messaging (answered 2026-12-02)
+
+1. DMs: any confirmed, non-blocked user can start a DM with any other user. Blocking between users comes in Phase 3 (Moderation).
+2. Project conversation participants: the project's members plus the owning team's Owner and Admins (they act as project Owners). Team role changes update it.
+3. Channels: the project's main conversation is `#general`. Owner/Lead create extra channels, rename and archive them. Channels are public (every project participant, kept in sync) or private (members chosen by Owner/Lead from the project's participants).
+4. Private channels: Owner/Lead add and remove members. Nobody gets in automatically, including the owning team's Owner/Admins; the creator joins it.
+5. Leaving: someone who leaves or is removed from a team, project or private channel stays a participant in read-only mode. They can read messages up to the time they left, and can't post.
+6. Deleting a team or project archives its conversations: read-only for the participants at that time.
+7. New participants see the whole history.
+8. Edit and delete: only the author, within 15 minutes of sending. Deleted messages stay as "deleted" placeholders.
+
 ## Decisions for Projects (answered 2026-12-02)
 
 1. A team-owned project keeps its own member list. The team's Owner and Admins manage the project automatically (owner rights); plain team members join the project only by invitation.
@@ -91,8 +114,8 @@ Team roles (from the roadmap): `Owner`, `Admin`, `Member`.
 3. ~~Users/Profile: profile, photos (Cloudinary), skills, education, certificates, social links, track, public profile without email/phone, admin block/unblock~~
 4. ~~Teams (new): Team, TeamMember, team invitations~~
 5. ~~Projects: CRUD, visibility, status, members, invitations; owner is a User or a Team; move to team; team-delete rule~~
-6. **Next:** Messaging: DMs, team/project conversations, channels, `LastReadAt`; SignalR hub with a `sub`-based `IUserIdProvider`
-7. Notifications: in-app + SignalR + preferences
+6. ~~Messaging: DMs, team/project conversations, channels, `LastReadAt`; SignalR hub with a `sub`-based `IUserIdProvider`~~
+7. **Next:** Notifications: in-app + SignalR + preferences (handlers for `TeamInvitationCreated`, `ProjectInvitationCreated`, `MessagePosted`)
 8. Meetings
 
 When every module is ported: delete `Freeqy-APIs/` and `Freeqy-APIs.Tests/`, move the Dockerfile and compose to `src/Freeqy.Api`, rename the solution, update CLAUDE.md and the CI SDK list.
@@ -106,6 +129,8 @@ When every module is ported: delete `Freeqy-APIs/` and `Freeqy-APIs.Tests/`, mov
 - `IAuditable` / `ISoftDeletable` are filled by `AuditingInterceptor`. Domain events are published after SaveChanges.
 - JWT claims: `sub` (user id), `preferred_username`, `role`. `MapInboundClaims = false`. Read the caller through `ICurrentUser`.
 - Every new module needs integration tests (happy path, 401, 403, 404) in `tests/Freeqy.Api.IntegrationTests`, using `FreeqyApiFactory` (captures emails).
+- Domain event handlers live next to their feature (`INotificationHandler<T>`, `public sealed`). They catch and log failures so a committed change never returns 500.
+- Hub tests connect with `Microsoft.AspNetCore.SignalR.Client` over long polling through `factory.Server.CreateHandler()` (see `ChatHubTests`).
 - Regenerate the migration:
   `rm -rf src/Freeqy.Infrastructure/Persistence/Migrations` then
   `ConnectionStrings__Database="Server=localhost;Database=Freeqy;Trusted_Connection=True;TrustServerCertificate=True" dotnet ef migrations add InitialCreate -p src/Freeqy.Infrastructure -s src/Freeqy.Api -o Persistence/Migrations`

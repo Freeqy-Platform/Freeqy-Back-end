@@ -1,0 +1,182 @@
+using FluentValidation;
+using Freeqy.Application.Abstractions.Data;
+using Freeqy.Domain.Messaging;
+using Freeqy.Domain.Projects;
+using Freeqy.Domain.Teams;
+using Microsoft.EntityFrameworkCore;
+
+namespace Freeqy.Application.Features.Messaging;
+
+/// <param name="Content">Null when the message was deleted.</param>
+public sealed record MessageResponse(
+    Guid Id, Guid ConversationId, Guid SenderId, string? Content, DateTime SentAt, DateTime? EditedAt, bool IsDeleted);
+
+public sealed record ConversationUserResponse(Guid UserId, string UserName, string FirstName, string LastName, string? PhotoUrl);
+
+/// <param name="LastReadAt">Lets clients show who has seen a message (replaces per-message read receipts).</param>
+public sealed record ParticipantResponse(
+    Guid UserId, string UserName, string FirstName, string LastName, string? PhotoUrl, DateTime JoinedAt, DateTime LastReadAt);
+
+/// <param name="Title">The other user's name for a DM, the team or project name, or the channel name.</param>
+/// <param name="CanWrite">False when the caller left (read-only history) or the conversation is archived.</param>
+/// <param name="OtherUser">Set for direct conversations.</param>
+public sealed record ConversationSummaryResponse(
+    Guid Id,
+    ConversationType Type,
+    string Title,
+    Guid? TeamId,
+    Guid? ProjectId,
+    bool IsPrivate,
+    bool IsArchived,
+    bool CanWrite,
+    ConversationUserResponse? OtherUser,
+    MessageResponse? LastMessage,
+    int UnreadCount,
+    DateTime LastReadAt,
+    DateTime? LastMessageAt);
+
+/// <param name="Participants">Active participants only.</param>
+public sealed record ConversationDetailsResponse(
+    Guid Id,
+    ConversationType Type,
+    string Title,
+    string? Description,
+    Guid? TeamId,
+    Guid? ProjectId,
+    bool IsPrivate,
+    bool IsArchived,
+    bool CanWrite,
+    DateTime CreatedAt,
+    IReadOnlyList<ParticipantResponse> Participants);
+
+/// <param name="Items">Oldest first.</param>
+/// <param name="NextBefore">Pass as <c>before</c> to load older messages; null when there are none.</param>
+public sealed record MessagesPageResponse(IReadOnlyList<MessageResponse> Items, DateTime? NextBefore);
+
+/// <param name="IsGeneral">The project's main conversation (#general).</param>
+/// <param name="IsMember">False for a private channel the caller (an Owner or Lead) manages but isn't in.</param>
+public sealed record ChannelResponse(
+    Guid Id,
+    string Name,
+    string? Description,
+    bool IsGeneral,
+    bool IsPrivate,
+    bool IsArchived,
+    bool IsMember,
+    bool CanWrite,
+    int UnreadCount);
+
+/// <summary>
+/// Pushes chat changes to connected clients. Implemented with SignalR in the Api project.
+/// Called from domain event handlers, so only after the change is saved.
+/// </summary>
+public interface IChatNotifier
+{
+    Task MessagePostedAsync(MessageResponse message, CancellationToken cancellationToken);
+    Task MessageEditedAsync(MessageResponse message, CancellationToken cancellationToken);
+    Task MessageDeletedAsync(Guid conversationId, Guid messageId, CancellationToken cancellationToken);
+    Task ConversationReadAsync(Guid conversationId, Guid userId, DateTime readAt, CancellationToken cancellationToken);
+    Task ParticipantAddedAsync(Guid conversationId, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Also takes the user's open connections out of the conversation's group.</summary>
+    Task ParticipantRemovedAsync(Guid conversationId, Guid userId, CancellationToken cancellationToken);
+}
+
+internal static class ConversationQueries
+{
+    /// <summary>A conversation with only the caller's participant row loaded (enough to check read/write access).</summary>
+    public static Task<Conversation?> LoadForUserAsync(
+        this IApplicationDbContext db, Guid conversationId, Guid userId, CancellationToken cancellationToken) =>
+        db.Conversations
+            .Include(c => c.Participants.Where(p => p.UserId == userId))
+            .FirstOrDefaultAsync(c => c.Id == conversationId, cancellationToken);
+
+    /// <summary>Who belongs in a project's #general and public channels: its members plus the owning team's Owner and Admins.</summary>
+    public static IReadOnlySet<Guid> ProjectParticipants(Project project, Team? owningTeam) =>
+        project.Members.Select(m => m.UserId)
+            .Concat(owningTeam?.Members.Where(m => m.Role is TeamRole.Owner or TeamRole.Admin).Select(m => m.UserId) ?? [])
+            .ToHashSet();
+
+    public static MessageResponse ToResponse(this Message m) =>
+        new(m.Id, m.ConversationId, m.SenderId, m.Content, m.SentAt, m.EditedAt, m.DeletedAt != null);
+
+    /// <summary>Titles (and the other user for DMs) for a set of conversations, as the caller sees them.</summary>
+    public static async Task<IReadOnlyDictionary<Guid, (string Title, ConversationUserResponse? OtherUser)>> TitlesAsync(
+        this IApplicationDbContext db,
+        IReadOnlyCollection<(Guid Id, ConversationType Type, Guid? TeamId, Guid? ProjectId, string? Name)> conversations,
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var teamIds = conversations.Where(c => c.TeamId != null).Select(c => c.TeamId!.Value).Distinct().ToList();
+        var projectIds = conversations.Where(c => c.Type == ConversationType.Project).Select(c => c.ProjectId!.Value).Distinct().ToList();
+        var directIds = conversations.Where(c => c.Type == ConversationType.Direct).Select(c => c.Id).ToList();
+
+        // Deleted teams and projects keep their names on the archived conversations
+        var teams = teamIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Teams.IgnoreQueryFilters().Where(t => teamIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Name, cancellationToken);
+        var projects = projectIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Projects.IgnoreQueryFilters().Where(p => projectIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name, cancellationToken);
+        var others = directIds.Count == 0
+            ? new Dictionary<Guid, ConversationUserResponse>()
+            : await db.ConversationParticipants
+                .Where(p => directIds.Contains(p.ConversationId) && p.UserId != userId)
+                .Join(db.Users, p => p.UserId, u => u.Id, (p, u) => new
+                {
+                    p.ConversationId,
+                    User = new ConversationUserResponse(u.Id, u.UserName!, u.FirstName, u.LastName, u.PhotoUrl)
+                })
+                .ToDictionaryAsync(x => x.ConversationId, x => x.User, cancellationToken);
+
+        return conversations.ToDictionary(c => c.Id, c => c.Type switch
+        {
+            ConversationType.Direct when others.TryGetValue(c.Id, out var other) =>
+                ($"{other.FirstName} {other.LastName}".Trim(), (ConversationUserResponse?)other),
+            ConversationType.Team => (teams.GetValueOrDefault(c.TeamId!.Value, string.Empty), null),
+            ConversationType.Project => (projects.GetValueOrDefault(c.ProjectId!.Value, string.Empty), null),
+            ConversationType.Channel => ($"#{c.Name}", null),
+            _ => (string.Empty, null)
+        });
+    }
+
+    public static async Task<ConversationDetailsResponse> DetailsAsync(
+        this IApplicationDbContext db, Conversation conversation, Guid userId, CancellationToken cancellationToken)
+    {
+        var participants = await db.ConversationParticipants
+            .Where(p => p.ConversationId == conversation.Id && p.LeftAt == null)
+            .Join(db.Users, p => p.UserId, u => u.Id, (p, u) => new { p, u })
+            .OrderBy(x => x.p.JoinedAt)
+            .Select(x => new ParticipantResponse(x.u.Id, x.u.UserName!, x.u.FirstName, x.u.LastName, x.u.PhotoUrl, x.p.JoinedAt, x.p.LastReadAt))
+            .ToListAsync(cancellationToken);
+
+        var titles = await db.TitlesAsync(
+            [(conversation.Id, conversation.Type, conversation.TeamId, conversation.ProjectId, conversation.Name)], userId, cancellationToken);
+
+        return new ConversationDetailsResponse(
+            conversation.Id,
+            conversation.Type,
+            titles[conversation.Id].Title,
+            conversation.Description,
+            conversation.TeamId,
+            conversation.ProjectId,
+            conversation.IsPrivate,
+            conversation.IsArchived,
+            conversation.CheckCanWrite(userId).IsSuccess,
+            conversation.CreatedAt,
+            participants);
+    }
+}
+
+internal static class MessagingRules
+{
+    public static IRuleBuilderOptions<T, string> MessageContent<T>(this IRuleBuilder<T, string> rule) =>
+        rule.NotEmpty()
+            .Must(c => !string.IsNullOrWhiteSpace(c)).WithMessage("Message can't be empty.")
+            .MaximumLength(Message.ContentMaxLength);
+
+    public static IRuleBuilderOptions<T, string> ChannelName<T>(this IRuleBuilder<T, string> rule) =>
+        rule.NotEmpty()
+            .Must(n => Conversation.CleanChannelName(n).Length is > 0 and <= Conversation.ChannelNameMaxLength)
+            .WithMessage($"Name must be 1 to {Conversation.ChannelNameMaxLength} characters.");
+}

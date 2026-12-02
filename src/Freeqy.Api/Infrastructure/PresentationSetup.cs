@@ -1,7 +1,10 @@
 using System.Security.Claims;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
+using Freeqy.Api.Hubs;
 using Freeqy.Application.Behaviors;
+using Freeqy.Application.Features.Messaging;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.OpenApi;
 
 namespace Freeqy.Api.Infrastructure;
@@ -31,6 +34,12 @@ public static class PresentationSetup
                 ctx.ProblemDetails.Extensions["traceId"] = ctx.HttpContext.TraceIdentifier);
         services.AddExceptionHandler<GlobalExceptionHandler>();
         services.AddMemoryCache();
+
+        services.AddSignalR()
+            .AddJsonProtocol(options => options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+        services.AddSingleton<IUserIdProvider, SubClaimUserIdProvider>();
+        services.AddSingleton<ChatConnections>();
+        services.AddScoped<IChatNotifier, SignalRChatNotifier>();
 
         var allowedOrigins = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
         services.AddCors(options => options.AddDefaultPolicy(policy => policy

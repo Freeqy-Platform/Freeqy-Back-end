@@ -1,3 +1,4 @@
+using Freeqy.Api.Hubs;
 using Freeqy.Api.Infrastructure;
 using Freeqy.Application;
 using Freeqy.Infrastructure;
@@ -41,6 +42,7 @@ app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHub<ChatHub>("/hubs/chat");
 app.MapHealthChecks("/health").DisableRateLimiting();
 
 app.Run();
