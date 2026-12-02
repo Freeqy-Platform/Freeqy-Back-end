@@ -43,6 +43,7 @@ app.UseAuthorization();
 
 app.MapControllers();
 app.MapHub<ChatHub>("/hubs/chat");
+app.MapHub<NotificationsHub>("/hubs/notifications");
 app.MapHealthChecks("/health").DisableRateLimiting();
 
 app.Run();

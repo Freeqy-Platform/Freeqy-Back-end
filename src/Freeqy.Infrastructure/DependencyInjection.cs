@@ -3,6 +3,7 @@ using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Email;
 using Freeqy.Application.Abstractions.Storage;
+using Freeqy.Infrastructure.BackgroundJobs;
 using Freeqy.Infrastructure.Storage;
 using Freeqy.Domain.Users;
 using Freeqy.Infrastructure.Authentication;
@@ -35,6 +36,7 @@ public static class DependencyInjection
         services.AddFileStorage(configuration, environment);
 
         services.AddHealthChecks().AddDbContextCheck<ApplicationDbContext>("database");
+        services.AddHostedService<NotificationCleanupJob>();
 
         return services;
     }

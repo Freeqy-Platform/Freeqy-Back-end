@@ -1,0 +1,168 @@
+using Freeqy.Domain.Common;
+
+namespace Freeqy.Domain.Notifications;
+
+/// <summary>What a notification is about. Users can turn each type off, except the ones that need an answer.</summary>
+public enum NotificationType
+{
+    TeamInvitationReceived = 1,
+    ProjectInvitationReceived = 2,
+
+    /// <summary>To the inviter, for team and project invitations.</summary>
+    InvitationAccepted = 3,
+    InvitationDeclined = 4,
+
+    /// <summary>To the team's Owner and Admins (except the inviter, who gets <see cref="InvitationAccepted"/>).</summary>
+    TeamMemberJoined = 5,
+
+    /// <summary>To the project's Owner and Leads, and the owning team's Owner and Admins.</summary>
+    ProjectMemberJoined = 6,
+
+    RemovedFromTeam = 7,
+    RemovedFromProject = 8,
+    TeamRoleChanged = 9,
+    ProjectRoleChanged = 10,
+    TeamDeleted = 11,
+    ProjectDeleted = 12,
+    ProjectMovedToTeam = 13,
+
+    /// <summary>One per conversation while unread; new messages update it.</summary>
+    NewMessage = 14
+}
+
+public static class NotificationTypes
+{
+    public static readonly IReadOnlyList<NotificationType> All = Enum.GetValues<NotificationType>();
+
+    /// <summary>Invitations wait for an answer, so they can't be turned off.</summary>
+    public static bool CanBeDisabled(NotificationType type) =>
+        type is not (NotificationType.TeamInvitationReceived or NotificationType.ProjectInvitationReceived);
+}
+
+/// <summary>
+/// One notification for one user. The text is written when it is created; the ids let clients link to what it is about.
+/// </summary>
+public sealed class Notification : Entity
+{
+    public const int TitleMaxLength = 200;
+    public const int BodyMaxLength = 500;
+
+    private Notification() { }
+
+    public Guid RecipientId { get; private set; }
+    public NotificationType Type { get; private set; }
+
+    /// <summary>Who caused it (the inviter, the sender of the last message...).</summary>
+    public Guid? ActorId { get; private set; }
+
+    public Guid? TeamId { get; private set; }
+    public Guid? ProjectId { get; private set; }
+    public Guid? ConversationId { get; private set; }
+    public Guid? InvitationId { get; private set; }
+
+    public string Title { get; private set; } = string.Empty;
+    public string Body { get; private set; } = string.Empty;
+
+    /// <summary>How many events it stands for (new messages in the conversation since it was created).</summary>
+    public int Count { get; private set; }
+
+    public DateTime CreatedAt { get; private set; }
+
+    /// <summary>The latest event it stands for. Lists are sorted by it.</summary>
+    public DateTime OccurredAt { get; private set; }
+
+    public DateTime? ReadAt { get; private set; }
+
+    public bool IsRead => ReadAt is not null;
+
+    public static Notification Create(Guid recipientId, NotificationContent content, DateTime now) =>
+        new()
+        {
+            RecipientId = recipientId,
+            Type = content.Type,
+            ActorId = content.ActorId,
+            TeamId = content.TeamId,
+            ProjectId = content.ProjectId,
+            ConversationId = content.ConversationId,
+            InvitationId = content.InvitationId,
+            Title = Truncate(content.Title, TitleMaxLength),
+            Body = Truncate(content.Body, BodyMaxLength),
+            Count = 1,
+            CreatedAt = now,
+            OccurredAt = now
+        };
+
+    /// <summary>Folds another event into an unread notification (a new message in the same conversation).</summary>
+    public void Repeat(NotificationContent content, DateTime now)
+    {
+        if (IsRead)
+            throw new InvalidOperationException("Only unread notifications take new events.");
+
+        ActorId = content.ActorId;
+        Title = Truncate(content.Title, TitleMaxLength);
+        Body = Truncate(content.Body, BodyMaxLength);
+        Count++;
+        OccurredAt = now;
+    }
+
+    /// <summary>Returns false when it was already read.</summary>
+    public bool MarkRead(DateTime now)
+    {
+        if (IsRead)
+            return false;
+
+        ReadAt = now;
+        return true;
+    }
+
+    private static string Truncate(string text, int max)
+    {
+        text = text.Trim();
+        return text.Length <= max ? text : string.Concat(text.AsSpan(0, max - 1), "…");
+    }
+}
+
+/// <summary>What a notification says and links to.</summary>
+public sealed record NotificationContent(
+    NotificationType Type,
+    string Title,
+    string Body,
+    Guid? ActorId = null,
+    Guid? TeamId = null,
+    Guid? ProjectId = null,
+    Guid? ConversationId = null,
+    Guid? InvitationId = null);
+
+/// <summary>A type the user turned off. No row means the type is on.</summary>
+public sealed class NotificationPreference : Entity
+{
+    private NotificationPreference() { }
+
+    public Guid UserId { get; private set; }
+    public NotificationType Type { get; private set; }
+    public bool Enabled { get; private set; }
+
+    public static Result<NotificationPreference> Create(Guid userId, NotificationType type, bool enabled)
+    {
+        var preference = new NotificationPreference { UserId = userId, Type = type, Enabled = true };
+        var set = preference.Set(enabled);
+        return set.IsFailure ? set.Error : preference;
+    }
+
+    public Result Set(bool enabled)
+    {
+        if (!enabled && !NotificationTypes.CanBeDisabled(Type))
+            return NotificationErrors.CannotDisable(Type);
+
+        Enabled = enabled;
+        return Result.Success();
+    }
+}
+
+public static class NotificationErrors
+{
+    public static readonly Error NotFound = Error.NotFound("Notification.NotFound", "Notification not found.");
+
+    public static Error CannotDisable(NotificationType type) =>
+        Error.Forbidden("Notification.CannotDisable", $"{type} notifications can't be turned off.");
+}

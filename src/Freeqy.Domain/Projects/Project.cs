@@ -43,16 +43,22 @@ public enum ProjectRole
 
 public sealed record ProjectInvitationCreated(Guid ProjectId, Guid InvitationId, Guid InviteeId, Guid InvitedById) : IDomainEvent;
 
-public sealed record ProjectMemberJoined(Guid ProjectId, Guid UserId) : IDomainEvent;
+/// <summary>The user accepted <paramref name="InvitationId"/>, sent by <paramref name="InvitedById"/>.</summary>
+public sealed record ProjectMemberJoined(Guid ProjectId, Guid UserId, Guid InvitationId, Guid InvitedById) : IDomainEvent;
+
+public sealed record ProjectInvitationDeclined(Guid ProjectId, Guid InvitationId, Guid InviteeId, Guid InvitedById) : IDomainEvent;
+
+public sealed record ProjectMemberRoleChanged(Guid ProjectId, Guid UserId, ProjectRole Role, Guid ChangedById) : IDomainEvent;
 
 public sealed record ProjectMovedToTeam(Guid ProjectId, Guid FromUserId, Guid TeamId) : IDomainEvent;
 
 public sealed record ProjectCreated(Guid ProjectId) : IDomainEvent;
 
-/// <summary>The user left or was removed.</summary>
-public sealed record ProjectMemberLeft(Guid ProjectId, Guid UserId) : IDomainEvent;
+/// <summary>The user left (<paramref name="RemovedById"/> is null) or was removed by someone else.</summary>
+public sealed record ProjectMemberLeft(Guid ProjectId, Guid UserId, Guid? RemovedById = null) : IDomainEvent;
 
-public sealed record ProjectDeleted(Guid ProjectId) : IDomainEvent;
+/// <summary><paramref name="MemberIds"/>: the members at deletion time (their memberships are removed with the project).</summary>
+public sealed record ProjectDeleted(Guid ProjectId, Guid DeletedById, IReadOnlyList<Guid> MemberIds) : IDomainEvent;
 
 /// <summary>
 /// What a user may do in a project. Only <see cref="Project.ActorFor"/> creates one, so the
@@ -245,7 +251,7 @@ public sealed class Project : Entity, IAuditable, ISoftDeletable
 
         invitation.Respond(InvitationStatus.Accepted, now);
         _members.Add(ProjectMember.Create(Id, userId, invitation.Role, now));
-        Raise(new ProjectMemberJoined(Id, userId));
+        Raise(new ProjectMemberJoined(Id, userId, invitation.Id, invitation.InvitedById));
 
         return Result.Success();
     }
@@ -260,6 +266,7 @@ public sealed class Project : Entity, IAuditable, ISoftDeletable
             return ProjectErrors.InvitationNotPending;
 
         invitation.Respond(InvitationStatus.Declined, now);
+        Raise(new ProjectInvitationDeclined(Id, invitation.Id, userId, invitation.InvitedById));
         return Result.Success();
     }
 
@@ -296,6 +303,7 @@ public sealed class Project : Entity, IAuditable, ISoftDeletable
             return ProjectErrors.InvalidRole;
 
         member.ChangeRole(role);
+        Raise(new ProjectMemberRoleChanged(Id, memberId, role, actor.UserId));
         return Result.Success();
     }
 
@@ -318,7 +326,7 @@ public sealed class Project : Entity, IAuditable, ISoftDeletable
             return ProjectErrors.NotAllowed;
 
         _members.Remove(member);
-        Raise(new ProjectMemberLeft(Id, memberId));
+        Raise(new ProjectMemberLeft(Id, memberId, actor.UserId));
         return Result.Success();
     }
 
@@ -342,7 +350,7 @@ public sealed class Project : Entity, IAuditable, ISoftDeletable
             return ProjectErrors.NotAllowed;
 
         // The persistence layer turns the delete into a soft delete
-        Raise(new ProjectDeleted(Id));
+        Raise(new ProjectDeleted(Id, actor.UserId, _members.Select(m => m.UserId).ToList()));
         return Result.Success();
     }
 

@@ -92,7 +92,7 @@ tests/
 4. **Teams (جديد):** Team، TeamMember، دعوات الفريق. ✅
 5. **Projects:** CRUD، visibility، status، members، invitations. المشروع `OwnerType`: User أو Team، ونقل المشروع من User لـ Team. ✅
 6. **Messaging:** DMs، محادثة الفريق والمشروع، Channels (عامة وخاصة)، و `LastReadAt` بدل read receipts، و SignalR hub على `/hubs/chat`. ✅
-7. **Notifications:** In-app و SignalR و preferences.
+7. **Notifications:** In-app و SignalR (`/hubs/notifications`) و preferences، وتنظيف الـ notifications القديمة بـ background job بدل NotificationCleanupJob القديم. ✅
 8. **Meetings**
 
 **هيتشال وما يتنقلش:** TrackRequests، Badges و BadgeAssignmentJob، MessageReadReceipts، Tags/UserTags، `UserProjectHistory` (يتبدل بـ Activity log في المرحلة 2).

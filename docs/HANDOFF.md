@@ -1,15 +1,26 @@
 # Handoff: Phase 1 refactor in progress
 
-> Last updated 2026-12-02 (Messaging). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
+> Last updated 2026-12-02 (Notifications). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
 
 ## Where things stand
 
-- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams) and PR #36 (Projects). Messaging is on the branch in its own PR. Keep working on the same branch and open a new PR per module.
+- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects) and PR #37 (Messaging). Notifications is on the branch in its own PR. Keep working on the same branch and open a new PR per module.
 - **Phase 0 (hardening the legacy API): done.** Commits `433f6d9` and `aa8e261`.
-- **Phase 1 (Clean Architecture): foundation + Identity, Catalog + Users/Profile, Teams, Projects, Messaging done.** Messaging is in its own PR; the rest is merged.
+- **Phase 1 (Clean Architecture): foundation + Identity, Catalog + Users/Profile, Teams, Projects, Messaging, Notifications done.** Notifications is in its own PR; the rest is merged.
   - New solution under `src/` (Domain, Application, Infrastructure, Api) and `tests/` (Architecture, Application.UnitTests, Api.IntegrationTests), on .NET 10.
   - The legacy `Freeqy-APIs/` project (net9) still builds and stays until every module is ported, then gets deleted. `Freeqy-APIs.sln` contains both the legacy and the new projects, so `dotnet test Freeqy-APIs.sln` runs everything.
-  - All tests pass: 5 architecture, 81 unit, 65 integration (Testcontainers SQL Server, needs Docker running), plus 7 legacy.
+  - All tests pass: 5 architecture, 98 unit, 82 integration (Testcontainers SQL Server, needs Docker running), plus 7 legacy.
+
+### Notifications (what was built)
+
+- Domain (`Freeqy.Domain.Notifications`): `Notification` (recipient, `NotificationType`, actor, linked `TeamId`/`ProjectId`/`ConversationId`/`InvitationId`, title/body written at creation, `Count`, `CreatedAt`, `OccurredAt`, `ReadAt`) and `NotificationPreference` (one row per type the user changed; no row = on). `NotificationTypes.CanBeDisabled` is false for the two invitation types.
+- Sources: `NotificationEventsHandler` handles `TeamInvitationCreated`, `TeamInvitationDeclined`, `TeamMemberJoined`, `TeamMemberLeft` (removals only), `TeamMemberRoleChanged`, `TeamDeleted`, the same six for projects (`ProjectInvitationCreated`, `ProjectInvitationDeclined`, `ProjectMemberJoined`, `ProjectMemberLeft`, `ProjectMemberRoleChanged`, `ProjectDeleted`), `ProjectMovedToTeam`, `MessagePosted` and `ConversationRead` (reading a conversation reads its message notification). Failures are logged, not thrown.
+- Domain event changes: `TeamMemberJoined`/`ProjectMemberJoined` carry `InvitationId` and `InvitedById`; `*MemberLeft` carry `RemovedById` (null when the user left); `TeamMemberRoleChanged` carries `ChangedById`; `TeamDeleted`/`ProjectDeleted` carry `DeletedById` and `MemberIds` (memberships are hard-deleted with them). New: `TeamInvitationDeclined`, `ProjectInvitationDeclined`, `ProjectMemberRoleChanged`.
+- `NotificationDispatcher` (Application) creates, saves and pushes. It never notifies the actor, skips users who turned the type off, and on a failed save removes its unsaved rows from the shared DbContext. `SendForConversationAsync` keeps one unread `NewMessage` notification per recipient and conversation (`Repeat` bumps `Count`, body and `OccurredAt`).
+- `NotificationsController` at `/api/v1/notifications`: `GET` (paginated, `unreadOnly`, latest `OccurredAt` first), `GET unread-count`, `POST {id}/read`, `POST read-all`, `DELETE {id}`, `DELETE` (read ones; `?all=true` for all), `GET/PUT preferences` (PUT takes `{ preferences: [{ type, enabled }] }`, partial). Someone else's notification → 404; turning off an invitation type → 403 `Notification.CannotDisable`, nothing saved.
+- SignalR: `NotificationsHub` at `/hubs/notifications` (`[Authorize]`, push only). Server events to `Clients.User`: `NotificationReceived(notification)` (again with the same id when a message notification changes) and `UnreadCountChanged(count)` (also after read/delete, for other devices). `SignalRNotificationPusher` implements `INotificationPusher`.
+- Cleanup: `DeleteExpiredNotificationsCommand` deletes read notifications `ReadRetentionDays` (30) after reading and any notification `RetentionDays` (90) after creation. `NotificationCleanupJob` (Infrastructure, `BackgroundJobs/`) runs it every `CleanupIntervalMinutes` (60). Settings under `Notifications` in appsettings; integration tests set `CleanupEnabled=false` and call the command themselves.
+- Known gaps: no email channel (Phase 3 email templates), no per-conversation mute, invitation expiry and cancellation don't notify, text is English and stored at creation (renamed teams/projects keep the old name in old notifications).
 
 ### Messaging (what was built)
 
@@ -21,7 +32,7 @@
 - `ProjectChannelsController` at `/api/v1/projects/{projectId}/channels`: `GET`, `POST` (Owner/Lead; max 20 live channels; names unique among live channels, `general` reserved; spaces become dashes), `PUT {channelId}`, `POST {channelId}/archive` (frees the name), `POST {channelId}/members`, `DELETE {channelId}/members/{userId}` (private channels; members can remove themselves).
 - Errors: not a participant → 404; read-only (left or archived) → 403 `Conversation.ReadOnly`; someone else's message → 403; after 15 minutes → 409 `Message.EditWindowClosed`. Project/team outsiders follow the module rules (private → 404, public → 403).
 - SignalR: `ChatHub` at `/hubs/chat` (`[Authorize]`, token via `access_token` query on `/hubs`). `SubClaimUserIdProvider` uses `sub`. Client methods: `JoinConversation`, `LeaveConversation`, `Typing` (active participants only, else `HubException`). Server events: `MessageReceived`, `MessageEdited`, `MessageDeleted`, `ConversationRead`, `UserTyping` (to the group), `AddedToConversation`, `RemovedFromConversation` (to the user). Messages are sent through REST, not the hub. `SignalRChatNotifier` implements `IChatNotifier`; `ChatConnections` tracks connections per user in memory to take removed participants out of groups (single instance only; scale-out needs a backplane).
-- Known gaps: no attachments (Phase 2.5), no user-to-user block (Phase 3), no notification on new messages (Notifications module). `Messages.SenderId` has no cascade, so a user with messages can't be hard-deleted (account deletion is Phase 3).
+- Known gaps: no attachments (Phase 2.5), no user-to-user block (Phase 3). `Messages.SenderId` has no cascade, so a user with messages can't be hard-deleted (account deletion is Phase 3).
 
 ### Catalog + Users/Profile (what was built)
 
@@ -54,7 +65,7 @@
 - Move: `POST {id}/move-to-team` (owning user, Owner/Admin of the target team, team under its 10-project limit). The user stays as Lead. Raises `ProjectMovedToTeam`.
 - `ProjectsController` at `/api/v1/projects`: `GET` (visible projects; filters `search`, `status`, `categoryId`, `technologyId`, `teamId`, `ownerUserId`, `mine`), `GET {id}`, `POST`, `PUT {id}`, `PUT {id}/status`, `DELETE {id}`, `POST {id}/move-to-team`, `PUT {id}/members/{userId}/role`, `DELETE {id}/members/{userId}`, `POST {id}/leave`, `GET/POST {id}/invitations`, `DELETE {id}/invitations/{invitationId}`, `GET invitations/mine`, `POST invitations/{id}/accept|decline`.
 - `InvitationStatus` moved to `Freeqy.Domain.Common` (shared by team and project invitations).
-- Domain events `ProjectInvitationCreated`, `ProjectMemberJoined`, `ProjectMovedToTeam` have no handlers yet (Notifications module).
+- Domain events `ProjectInvitationCreated`, `ProjectMemberJoined`, `ProjectMovedToTeam` feed the Notifications module.
 - Known gap: a public project owned by a private team shows the team's name and id in `owner`.
 - Not built: project images/showcase (Phase 3), Openings/Join requests (2.1), Supervisor (2.4), legacy timeline/history endpoints (dropped with `UserProjectHistory`).
 
@@ -65,9 +76,20 @@
 - Roles: Owner does everything; Admin edits the team, invites Members, removes Members and cancels invitations; only the Owner invites or promotes Admins, transfers ownership (old owner becomes Admin) and deletes. The Owner can't leave.
 - Private teams return 404 (never 403) to non-members (`TeamResults.HideFrom`).
 - `TeamsController` at `/api/v1/teams`: `GET` (public list, `?mine=true` for mine), `GET {id}`, `POST`, `PUT {id}`, `DELETE {id}`, `PUT {id}/members/{userId}/role`, `DELETE {id}/members/{userId}`, `POST {id}/leave`, `POST {id}/transfer-ownership`, `GET/POST {id}/invitations`, `DELETE {id}/invitations/{invitationId}`, `GET invitations/mine`, `POST invitations/{id}/accept|decline`.
-- Domain events `TeamInvitationCreated` and `TeamMemberJoined` are raised but have no handlers yet (Notifications module).
+- Domain events `TeamInvitationCreated` and `TeamMemberJoined` feed the Notifications module.
 - Deleting a team soft-deletes it and hard-deletes its members and invitations. It is refused (409 `Team.HasProjects`) while the team owns live projects.
 - Not built: team avatar/banner (can reuse `IFileStorage`), open join requests (Phase 2.1).
+
+## Decisions for Notifications (answered 2026-12-02)
+
+1. New messages: one notification per conversation (not per message). It stays unread and is updated (last message, count) while new messages come in; the sender gets none.
+2. `TeamMemberJoined` / `ProjectMemberJoined` notify managers only: team Owner/Admins; project Owner/Leads plus the owning team's Owner/Admins. Not the new member.
+3. Extra events: invitation accepted/declined (to the inviter), removed from a team/project (to the removed user, not when they leave themselves), role changed (team, project, team ownership transfer), team/project deleted (to all members).
+4. In-app only for now (no email). Preferences are on/off per type.
+5. Realtime on a separate hub, `/hubs/notifications`, pushed with `Clients.User`.
+6. Retention: read notifications are deleted 30 days after being read; any notification 90 days after being created. Numbers in config.
+7. Users delete one notification, all read ones, or all (`?all=true`). Hard delete.
+8. Every type is on by default and can be turned off, except team/project invitations.
 
 ## Decisions for Messaging (answered 2026-12-02)
 
@@ -115,8 +137,8 @@ Team roles (from the roadmap): `Owner`, `Admin`, `Member`.
 4. ~~Teams (new): Team, TeamMember, team invitations~~
 5. ~~Projects: CRUD, visibility, status, members, invitations; owner is a User or a Team; move to team; team-delete rule~~
 6. ~~Messaging: DMs, team/project conversations, channels, `LastReadAt`; SignalR hub with a `sub`-based `IUserIdProvider`~~
-7. **Next:** Notifications: in-app + SignalR + preferences (handlers for `TeamInvitationCreated`, `ProjectInvitationCreated`, `MessagePosted`)
-8. Meetings
+7. ~~Notifications: in-app + SignalR (`/hubs/notifications`) + preferences + cleanup job~~
+8. **Next:** Meetings
 
 When every module is ported: delete `Freeqy-APIs/` and `Freeqy-APIs.Tests/`, move the Dockerfile and compose to `src/Freeqy.Api`, rename the solution, update CLAUDE.md and the CI SDK list.
 
@@ -130,6 +152,7 @@ When every module is ported: delete `Freeqy-APIs/` and `Freeqy-APIs.Tests/`, mov
 - JWT claims: `sub` (user id), `preferred_username`, `role`. `MapInboundClaims = false`. Read the caller through `ICurrentUser`.
 - Every new module needs integration tests (happy path, 401, 403, 404) in `tests/Freeqy.Api.IntegrationTests`, using `FreeqyApiFactory` (captures emails).
 - Domain event handlers live next to their feature (`INotificationHandler<T>`, `public sealed`). They catch and log failures so a committed change never returns 500.
+- Every new notification source is a handler in `NotificationEventsHandler` that calls `NotificationDispatcher`; add a `NotificationType` for it (and decide whether it can be turned off).
 - Hub tests connect with `Microsoft.AspNetCore.SignalR.Client` over long polling through `factory.Server.CreateHandler()` (see `ChatHubTests`).
 - Regenerate the migration:
   `rm -rf src/Freeqy.Infrastructure/Persistence/Migrations` then
