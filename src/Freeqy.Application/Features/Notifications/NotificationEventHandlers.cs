@@ -1,4 +1,6 @@
+using System.Globalization;
 using Freeqy.Application.Abstractions.Data;
+using Freeqy.Domain.Meetings;
 using Freeqy.Domain.Messaging;
 using Freeqy.Domain.Notifications;
 using Freeqy.Domain.Projects;
@@ -32,7 +34,11 @@ public sealed class NotificationEventsHandler(
     INotificationHandler<ProjectMovedToTeam>,
     INotificationHandler<ProjectDeleted>,
     INotificationHandler<MessagePosted>,
-    INotificationHandler<ConversationRead>
+    INotificationHandler<ConversationRead>,
+    INotificationHandler<MeetingScheduled>,
+    INotificationHandler<MeetingUpdated>,
+    INotificationHandler<MeetingCancelled>,
+    INotificationHandler<MeetingReminderDue>
 {
     // ---------- Teams ----------
 
@@ -219,6 +225,80 @@ public sealed class NotificationEventsHandler(
         if (read > 0)
             await dispatcher.PushUnreadCountAsync(e.UserId, ct);
     }, cancellationToken);
+
+    // ---------- Meetings ----------
+
+    public ValueTask Handle(MeetingScheduled e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        if (await MeetingInfo(e.MeetingId, ct) is not { } meeting)
+            return;
+
+        await dispatcher.SendAsync(e.AttendeeIds, Scheduled(meeting, await NameOfUser(e.ScheduledById, ct), e.ScheduledById), ct);
+    }, cancellationToken);
+
+    /// <summary>Attendees added by the change hear about it as a new meeting; the others as a change.</summary>
+    public ValueTask Handle(MeetingUpdated e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        if (await MeetingInfo(e.MeetingId, ct) is not { } meeting)
+            return;
+
+        var actor = await NameOfUser(e.UpdatedById, ct);
+        var body = e.TimeChanged
+            ? $"{actor} moved \"{meeting.Title}\" in {meeting.HostName} to {When(meeting.StartsAt)}. Please answer again."
+            : $"{actor} updated \"{meeting.Title}\" in {meeting.HostName}.";
+
+        await dispatcher.SendAsync(e.AttendeeIds, meeting.Content(NotificationType.MeetingUpdated, "Meeting updated", body, e.UpdatedById), ct);
+        await dispatcher.SendAsync(e.AddedAttendeeIds, Scheduled(meeting, actor, e.UpdatedById), ct);
+    }, cancellationToken);
+
+    public ValueTask Handle(MeetingCancelled e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        if (await MeetingInfo(e.MeetingId, ct) is not { } meeting)
+            return;
+
+        var actor = await NameOfUser(e.CancelledById, ct);
+        await dispatcher.SendAsync(e.AttendeeIds, meeting.Content(
+            NotificationType.MeetingCancelled, "Meeting cancelled",
+            $"{actor} cancelled \"{meeting.Title}\" in {meeting.HostName}, planned for {When(meeting.StartsAt)}.", e.CancelledById), ct);
+    }, cancellationToken);
+
+    public ValueTask Handle(MeetingReminderDue e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        if (await MeetingInfo(e.MeetingId, ct) is not { } meeting)
+            return;
+
+        await dispatcher.SendAsync(e.AttendeeIds, meeting.Content(
+            NotificationType.MeetingReminder, "Meeting soon",
+            $"\"{meeting.Title}\" in {meeting.HostName} starts at {When(meeting.StartsAt)}.", actorId: null), ct);
+    }, cancellationToken);
+
+    private static NotificationContent Scheduled(MeetingInfoRow meeting, string actor, Guid actorId) =>
+        meeting.Content(
+            NotificationType.MeetingScheduled, "New meeting",
+            $"{actor} invited you to \"{meeting.Title}\" in {meeting.HostName} on {When(meeting.StartsAt)}.", actorId);
+
+    // Stored text can't follow each reader's timezone, so it says UTC; clients use MeetingId for local times
+    private static string When(DateTime startsAt) =>
+        startsAt.ToString("ddd d MMM yyyy, HH:mm 'UTC'", CultureInfo.InvariantCulture);
+
+    private async Task<MeetingInfoRow?> MeetingInfo(Guid meetingId, CancellationToken ct)
+    {
+        var meeting = await db.Meetings
+            .Where(m => m.Id == meetingId)
+            .Select(m => new { m.Title, m.StartsAt, m.ProjectId, m.TeamId })
+            .FirstOrDefaultAsync(ct);
+        if (meeting is null)
+            return null;
+
+        var hostName = meeting.ProjectId is { } projectId ? await NameOfProject(projectId, ct) : await NameOfTeam(meeting.TeamId!.Value, ct);
+        return new MeetingInfoRow(meetingId, meeting.Title, meeting.StartsAt, meeting.ProjectId, meeting.TeamId, hostName);
+    }
+
+    private sealed record MeetingInfoRow(Guid Id, string Title, DateTime StartsAt, Guid? ProjectId, Guid? TeamId, string HostName)
+    {
+        public NotificationContent Content(NotificationType type, string title, string body, Guid? actorId) =>
+            new(type, title, body, ActorId: actorId, TeamId: TeamId, ProjectId: ProjectId, MeetingId: Id);
+    }
 
     // ---------- Helpers ----------
 

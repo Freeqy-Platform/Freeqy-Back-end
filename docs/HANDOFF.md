@@ -1,15 +1,26 @@
 # Handoff: Phase 1 refactor in progress
 
-> Last updated 2026-12-02 (Notifications). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
+> Last updated 2026-12-02 (Meetings). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
 
 ## Where things stand
 
-- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging) and PR #38 (Notifications). Keep working on the same branch and open a new PR per module.
+- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging) and PR #38 (Notifications). Meetings is in its own PR. Keep working on the same branch and open a new PR per module.
 - **Phase 0 (hardening the legacy API): done.** Commits `433f6d9` and `aa8e261`.
-- **Phase 1 (Clean Architecture): foundation + Identity, Catalog + Users/Profile, Teams, Projects, Messaging, Notifications done and merged.**
+- **Phase 1 (Clean Architecture): every module is ported.** Foundation + Identity, Catalog + Users/Profile, Teams, Projects, Messaging, Notifications merged; Meetings (the last one) in review. Next: the cleanup step below, in its own PR, after asking the owner.
   - New solution under `src/` (Domain, Application, Infrastructure, Api) and `tests/` (Architecture, Application.UnitTests, Api.IntegrationTests), on .NET 10.
   - The legacy `Freeqy-APIs/` project (net9) still builds and stays until every module is ported, then gets deleted. `Freeqy-APIs.sln` contains both the legacy and the new projects, so `dotnet test Freeqy-APIs.sln` runs everything.
-  - All tests pass: 5 architecture, 98 unit, 82 integration (Testcontainers SQL Server, needs Docker running), plus 7 legacy.
+  - All tests pass: 5 architecture, 111 unit, 91 integration (Testcontainers SQL Server, needs Docker running), plus 7 legacy.
+
+### Meetings (what was built)
+
+- Domain (`Freeqy.Domain.Meetings`): `Meeting` (aggregate, never deleted) with `MeetingAttendee`. Belongs to a project or a team (`ProjectId`/`TeamId`, check constraint `CK_Meetings_Host`). `StartsAt` (UTC), `DurationMinutes` (15-480), stored `EndsAt`, `LocationType` `Online` (link required, http/https) or `InPerson` (location required), `Status` `Scheduled`/`Cancelled`, `ReminderSentAt`. Attendee answers: `Pending`, `Accepted`, `Declined`, `Tentative`.
+- Access: `MeetingScope.ForProject(project, team)` (built from `Project.ActorFor`) and `MeetingScope.ForTeam(team)` (`Team.CanManage`) give the members and managers. Managers schedule; the organizer (while still a member) or any manager edits and cancels; only attendees answer. Members who aren't invited still see the meeting. Outsiders: public project/team → 403 `Meeting.NotAllowed`, private → 404 (`Project.NotFound`/`Team.NotFound` on the list/schedule routes, `Meeting.NotFound` on `/meetings/{id}`). Handlers use `MeetingHost.Guard`.
+- Started or cancelled meetings are read-only (409 `Meeting.AlreadyStarted` / `Meeting.Cancelled`). Start in the past → 400 `Meeting.StartsInPast`; attendee who isn't a member → 400 `Meeting.AttendeeNotMember`; a non-attendee answering → 403 `Meeting.NotAttendee`.
+- `MeetingsController`: `GET/POST /api/v1/projects/{projectId}/meetings`, `GET/POST /api/v1/teams/{teamId}/meetings`, `GET /api/v1/meetings/mine`, `GET/PUT /api/v1/meetings/{id}`, `POST /api/v1/meetings/{id}/cancel`, `PUT /api/v1/meetings/{id}/response` (`{ response }`). Lists are paginated, soonest first, by default meetings that haven't ended; `from`/`to` pick another window, `includeCancelled=true` adds cancelled ones. `startsAt` is sent with an offset or `Z` and always returned in UTC (`Z`, via a value converter).
+- Domain events `MeetingScheduled`, `MeetingUpdated`, `MeetingCancelled`, `MeetingReminderDue` → `NotificationEventsHandler` → new `NotificationType`s `MeetingScheduled`, `MeetingUpdated`, `MeetingCancelled`, `MeetingReminder` (all can be turned off). `Notification` has a new `MeetingId`. Text says the time in UTC; clients load the meeting for local time.
+- Reminders: `SendMeetingRemindersCommand` marks meetings starting within `ReminderMinutesBefore` (15) and raises `MeetingReminderDue` (attendees who didn't decline). `MeetingReminderJob` (Infrastructure) runs it every `ReminderIntervalMinutes` (1). Settings under `Meetings`; integration tests set `RemindersEnabled=false` and call the command.
+- `MeetingMembershipHandler` (`MeetingSync`): `ProjectDeleted`/`TeamDeleted` cancel meetings that haven't ended, with no notification; `ProjectMemberLeft`, `TeamMemberLeft` and `TeamMemberRoleChanged` take people who are no longer members out of upcoming meetings (team changes also reach the team's projects). Failures are logged.
+- Not ported from the legacy module: `GET project/{id}/upcoming` (the default list is upcoming) and hard delete. Known gaps: no recurrence, no calendar export (.ics), removed attendees aren't notified, no email reminders.
 
 ### Notifications (what was built)
 
@@ -80,6 +91,19 @@
 - Deleting a team soft-deletes it and hard-deletes its members and invitations. It is refused (409 `Team.HasProjects`) while the team owns live projects.
 - Not built: team avatar/banner (can reuse `IFileStorage`), open join requests (Phase 2.1).
 
+## Decisions for Meetings (answered 2026-12-02)
+
+1. A meeting belongs to a project or a team (exactly one).
+2. Project Owner/Lead (including the owning team's Owner/Admins) or team Owner/Admin create meetings. The organizer or any manager edits and cancels.
+3. The organizer picks attendees from the project/team members (default: everyone). Each attendee answers `Accepted`, `Declined` or `Tentative` (starts `Pending`). Only attendees are notified. All members can see the meetings.
+4. No recurrence for now.
+5. Time: `StartsAt` in UTC (`DateTimeOffset` in the API) plus `DurationMinutes`. The client converts to local time. No stored timezone.
+6. One reminder per meeting, N minutes before it starts (default 15, in config), sent by a background job to attendees who didn't decline.
+7. Cancel keeps the meeting with status `Cancelled` (read-only) and notifies attendees. No hard delete.
+8. Deleting a project/team cancels its upcoming meetings without extra notifications. Leaving or being removed takes the user out of upcoming meetings' attendees.
+
+Smaller choices made while building (not asked): the meeting is `Online` (link) or `InPerson` (location); changing the time resets RSVPs to `Pending`; attendees added in an edit get `MeetingScheduled`, the others `MeetingUpdated`.
+
 ## Decisions for Notifications (answered 2026-12-02)
 
 1. New messages: one notification per conversation (not per message). It stays unread and is updated (last message, count) while new messages come in; the sender gets none.
@@ -138,7 +162,9 @@ Team roles (from the roadmap): `Owner`, `Admin`, `Member`.
 5. ~~Projects: CRUD, visibility, status, members, invitations; owner is a User or a Team; move to team; team-delete rule~~
 6. ~~Messaging: DMs, team/project conversations, channels, `LastReadAt`; SignalR hub with a `sub`-based `IUserIdProvider`~~
 7. ~~Notifications: in-app + SignalR (`/hubs/notifications`) + preferences + cleanup job~~
-8. **Next:** Meetings
+8. ~~Meetings: project/team meetings, attendees + RSVP, reminders, notifications~~
+
+**Next:** the cleanup step (ask the owner first, separate PR).
 
 When every module is ported: delete `Freeqy-APIs/` and `Freeqy-APIs.Tests/`, move the Dockerfile and compose to `src/Freeqy.Api`, rename the solution, update CLAUDE.md and the CI SDK list.
 

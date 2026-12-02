@@ -37,6 +37,7 @@ public static class DependencyInjection
 
         services.AddHealthChecks().AddDbContextCheck<ApplicationDbContext>("database");
         services.AddHostedService<NotificationCleanupJob>();
+        services.AddHostedService<MeetingReminderJob>();
 
         return services;
     }

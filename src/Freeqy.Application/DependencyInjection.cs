@@ -1,5 +1,6 @@
 using FluentValidation;
 using Freeqy.Application.Features.Auth;
+using Freeqy.Application.Features.Meetings;
 using Freeqy.Application.Features.Notifications;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -20,6 +21,8 @@ public static class DependencyInjection
 
         services.AddOptions<NotificationOptions>().BindConfiguration(NotificationOptions.SectionName);
         services.AddScoped<NotificationDispatcher>();
+
+        services.AddOptions<MeetingOptions>().BindConfiguration(MeetingOptions.SectionName);
 
         return services;
     }
