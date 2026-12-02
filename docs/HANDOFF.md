@@ -4,9 +4,9 @@
 
 ## Where things stand
 
-- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects) and PR #37 (Messaging). Notifications is on the branch in its own PR. Keep working on the same branch and open a new PR per module.
+- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging) and PR #38 (Notifications). Keep working on the same branch and open a new PR per module.
 - **Phase 0 (hardening the legacy API): done.** Commits `433f6d9` and `aa8e261`.
-- **Phase 1 (Clean Architecture): foundation + Identity, Catalog + Users/Profile, Teams, Projects, Messaging, Notifications done.** Notifications is in its own PR; the rest is merged.
+- **Phase 1 (Clean Architecture): foundation + Identity, Catalog + Users/Profile, Teams, Projects, Messaging, Notifications done and merged.**
   - New solution under `src/` (Domain, Application, Infrastructure, Api) and `tests/` (Architecture, Application.UnitTests, Api.IntegrationTests), on .NET 10.
   - The legacy `Freeqy-APIs/` project (net9) still builds and stays until every module is ported, then gets deleted. `Freeqy-APIs.sln` contains both the legacy and the new projects, so `dotnet test Freeqy-APIs.sln` runs everything.
   - All tests pass: 5 architecture, 98 unit, 82 integration (Testcontainers SQL Server, needs Docker running), plus 7 legacy.
