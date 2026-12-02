@@ -114,3 +114,4 @@ desktop.ini
 global.json
 # local env
 .env
+/.claude/skills
