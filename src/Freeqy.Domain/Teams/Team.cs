@@ -18,14 +18,6 @@ public enum TeamVisibility
     Private = 2
 }
 
-public enum InvitationStatus
-{
-    Pending = 1,
-    Accepted = 2,
-    Declined = 3,
-    Cancelled = 4
-}
-
 public sealed record TeamInvitationCreated(Guid TeamId, Guid InvitationId, Guid InviteeId, Guid InvitedById) : IDomainEvent;
 
 public sealed record TeamMemberJoined(Guid TeamId, Guid UserId) : IDomainEvent;
