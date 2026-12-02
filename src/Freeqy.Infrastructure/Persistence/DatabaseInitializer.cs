@@ -1,3 +1,4 @@
+using Freeqy.Domain.Catalog;
 using Freeqy.Domain.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +12,7 @@ public static class DatabaseInitializer
 {
     /// <summary>
     /// Optionally applies migrations (Database:MigrateOnStartup), then makes sure every platform role exists
-    /// and, if Database:SeedAdmin:Email/Password are set, that an admin account exists.
+    /// and the default tracks exist and, if Database:SeedAdmin:Email/Password are set, that an admin account exists.
     /// </summary>
     public static async Task InitializeDatabaseAsync(this IServiceProvider services, IConfiguration configuration)
     {
@@ -30,6 +31,15 @@ public static class DatabaseInitializer
         {
             if (!await roleManager.RoleExistsAsync(role))
                 await roleManager.CreateAsync(new IdentityRole<Guid>(role) { Id = Guid.CreateVersion7() });
+        }
+
+        // Tracks start from a fixed list; admins manage it afterwards, so only seed an empty table
+        var db = provider.GetRequiredService<ApplicationDbContext>();
+        if (!await db.Tracks.AnyAsync())
+        {
+            db.Tracks.AddRange(Track.Defaults.Select(Track.Create));
+            await db.SaveChangesAsync();
+            logger.LogInformation("Seeded {Count} default tracks", Track.Defaults.Count);
         }
 
         var adminEmail = configuration["Database:SeedAdmin:Email"];

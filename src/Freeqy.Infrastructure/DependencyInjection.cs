@@ -2,6 +2,8 @@ using System.Text;
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Email;
+using Freeqy.Application.Abstractions.Storage;
+using Freeqy.Infrastructure.Storage;
 using Freeqy.Domain.Users;
 using Freeqy.Infrastructure.Authentication;
 using Freeqy.Infrastructure.Email;
@@ -30,6 +32,7 @@ public static class DependencyInjection
         services.AddPersistence(configuration);
         services.AddIdentityAndAuthentication(configuration);
         services.AddEmail(configuration, environment);
+        services.AddFileStorage(configuration, environment);
 
         services.AddHealthChecks().AddDbContextCheck<ApplicationDbContext>("database");
 
@@ -172,5 +175,20 @@ public static class DependencyInjection
             services.AddSingleton<IEmailSender, LoggingEmailSender>();
 
         services.AddScoped<IEmailService, EmailService>();
+    }
+
+    private static void AddFileStorage(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
+    {
+        services.AddOptions<CloudinaryOptions>()
+            .BindConfiguration(CloudinaryOptions.SectionName)
+            .Validate(o => o.IsConfigured || environment.IsDevelopment() || environment.IsEnvironment("Testing"),
+                "Cloudinary:CloudName, Cloudinary:ApiKey and Cloudinary:ApiSecret are required outside Development.")
+            .ValidateOnStart();
+
+        var configured = configuration.GetSection(CloudinaryOptions.SectionName).Get<CloudinaryOptions>()?.IsConfigured == true;
+        if (configured)
+            services.AddSingleton<IFileStorage, CloudinaryFileStorage>();
+        else
+            services.AddSingleton<IFileStorage, UnconfiguredFileStorage>();
     }
 }

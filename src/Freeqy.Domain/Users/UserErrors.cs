@@ -15,4 +15,10 @@ public static class UserErrors
     public static readonly Error InvalidToken = Error.Validation("User.InvalidToken", "The link is invalid or has expired.");
     public static readonly Error InvalidRefreshToken = Error.Unauthorized("User.InvalidRefreshToken", "The refresh token is invalid or has expired.");
     public static readonly Error InvalidExternalLogin = Error.Unauthorized("User.InvalidExternalLogin", "External sign-in failed.");
+    public static readonly Error InvalidPassword = Error.Validation("User.InvalidPassword", "The current password is incorrect.");
+    public static readonly Error TrackNotFound = Error.Validation("User.TrackNotFound", "The selected track doesn't exist or is no longer available.");
+    public static readonly Error SkillsNotUsable = Error.Validation("User.SkillsNotUsable", "One or more skills don't exist or aren't available.");
+    public static readonly Error CannotBlockSelf = Error.Validation("User.CannotBlockSelf", "You can't block your own account.");
+    public static readonly Error CannotBlockAdmin = Error.Forbidden("User.CannotBlockAdmin", "Admins can't be blocked.");
+    public static readonly Error UnsupportedImage = Error.Validation("User.UnsupportedImage", "Upload a JPEG, PNG or WebP image.");
 }

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.RegularExpressions;
+using Freeqy.Application.Abstractions.Storage;
 using Freeqy.Infrastructure.Email;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -40,13 +41,47 @@ public sealed class FreeqyApiFactory : WebApplicationFactory<Program>, IAsyncLif
         builder.UseSetting("App:FrontendUrl", "http://frontend.test");
         builder.UseSetting("RateLimiting:Authentication:PermitLimit", "10000");
         builder.UseSetting("RateLimiting:Global:PermitLimit", "10000");
+        builder.UseSetting("Database:SeedAdmin:Email", AdminEmail);
+        builder.UseSetting("Database:SeedAdmin:Password", AdminPassword);
 
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<IEmailSender>();
             services.AddSingleton<IEmailSender>(Emails);
+
+            services.RemoveAll<IFileStorage>();
+            services.AddSingleton<IFileStorage>(Files);
         });
     }
+
+    public const string AdminEmail = "admin@freeqy.test";
+    public const string AdminPassword = "Adm1n!Password";
+
+    public InMemoryFileStorage Files { get; } = new();
+}
+
+/// <summary>Stands in for Cloudinary: keeps uploads in memory so tests can check what was stored and deleted.</summary>
+public sealed class InMemoryFileStorage : IFileStorage
+{
+    private readonly ConcurrentDictionary<string, byte[]> _files = new();
+
+    public async Task<StoredFile> UploadImageAsync(FileUpload file, string folder, CancellationToken cancellationToken = default)
+    {
+        using var buffer = new MemoryStream();
+        await file.Content.CopyToAsync(buffer, cancellationToken);
+
+        var key = $"{folder}/{Guid.NewGuid():N}";
+        _files[key] = buffer.ToArray();
+        return new StoredFile(key, $"https://files.test/{key}");
+    }
+
+    public Task DeleteAsync(string key, CancellationToken cancellationToken = default)
+    {
+        _files.TryRemove(key, out _);
+        return Task.CompletedTask;
+    }
+
+    public bool Exists(string key) => _files.ContainsKey(key);
 }
 
 [CollectionDefinition(Name)]
