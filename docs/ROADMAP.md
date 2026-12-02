@@ -95,13 +95,13 @@ tests/
 7. **Notifications:** In-app و SignalR (`/hubs/notifications`) و preferences، وتنظيف الـ notifications القديمة بـ background job بدل NotificationCleanupJob القديم. ✅
 8. **Meetings:** اجتماعات للمشروع أو الـ Team، و attendees و RSVP، و reminder قبل الاجتماع بـ background job، و notifications. ✅
 
-فاضل: خطوة التنضيف (مسح `Freeqy-APIs/` و `Freeqy-APIs.Tests/`، ونقل الـ Dockerfile والـ compose، وتغيير اسم الـ solution) في PR لوحدها.
+التنضيف: اتمسح `Freeqy-APIs/` و `Freeqy-APIs.Tests/`، والـ Dockerfile بقى في `src/Freeqy.Api`، والـ compose بيشغّل الـ API الجديدة، والـ solution بقى اسمها `Freeqy.sln`. ✅ **المرحلة 1 خلصت.**
 
 **هيتشال وما يتنقلش:** TrackRequests، Badges و BadgeAssignmentJob، MessageReadReceipts، Tags/UserTags، `UserProjectHistory` (يتبدل بـ Activity log في المرحلة 2).
 
 ### Definition of Done للمرحلة
 
-- كل الـ endpoints شغالة على الهيكل الجديد، و `Freeqy-APIs` القديم اتمسح.
+- [x] كل الـ endpoints شغالة على الهيكل الجديد، و `Freeqy-APIs` القديم اتمسح.
 - الـ architecture tests ناجحة، و integration tests لكل module (على الأقل: happy path، وunauthorized، وforbidden).
 - CI بيشغّل الـ tests كلها، والـ Docker image بيتبني.
 

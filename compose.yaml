@@ -1,18 +1,18 @@
-version: "3.8"
-
 services:
-  freeqy-apis:
+  freeqy-api:
     build:
       context: .
-      dockerfile: Freeqy-APIs/Dockerfile
-    container_name: freeqy-apis
+      dockerfile: src/Freeqy.Api/Dockerfile
+    container_name: freeqy-api
     ports:
       - "5000:8080"
     environment:
-      - ConnectionStrings__DefaultConnection=Server=db;Database=EFdb;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env};TrustServerCertificate=True
+      - ConnectionStrings__Database=Server=db;Database=Freeqy;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env};TrustServerCertificate=True
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
       - Jwt__Key=${JWT_KEY:?Set JWT_KEY in .env (at least 32 characters)}
-      - RUN_MIGRATIONS_ON_STARTUP=true
+      - App__FrontendUrl=${FRONTEND_URL:-http://localhost:5173}
+      - Cors__AllowedOrigins__0=${FRONTEND_URL:-http://localhost:5173}
+      - Database__MigrateOnStartup=true
     depends_on:
       db:
         condition: service_healthy
