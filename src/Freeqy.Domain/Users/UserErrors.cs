@@ -1,0 +1,18 @@
+using Freeqy.Domain.Common;
+
+namespace Freeqy.Domain.Users;
+
+public static class UserErrors
+{
+    public static readonly Error NotFound = Error.NotFound("User.NotFound", "User not found.");
+    public static readonly Error InvalidCredentials = Error.Unauthorized("User.InvalidCredentials", "Invalid email/username or password.");
+    public static readonly Error EmailNotConfirmed = Error.Forbidden("User.EmailNotConfirmed", "Please confirm your email before signing in.");
+    public static readonly Error LockedOut = Error.Forbidden("User.LockedOut", "Too many failed attempts. Try again later.");
+    public static readonly Error Blocked = Error.Forbidden("User.Blocked", "This account has been blocked.");
+    public static readonly Error DuplicateEmail = Error.Conflict("User.DuplicateEmail", "An account with this email already exists.");
+    public static readonly Error DuplicateUserName = Error.Conflict("User.DuplicateUserName", "This username is already taken.");
+    public static readonly Error EmailAlreadyConfirmed = Error.Conflict("User.EmailAlreadyConfirmed", "This email is already confirmed.");
+    public static readonly Error InvalidToken = Error.Validation("User.InvalidToken", "The link is invalid or has expired.");
+    public static readonly Error InvalidRefreshToken = Error.Unauthorized("User.InvalidRefreshToken", "The refresh token is invalid or has expired.");
+    public static readonly Error InvalidExternalLogin = Error.Unauthorized("User.InvalidExternalLogin", "External sign-in failed.");
+}

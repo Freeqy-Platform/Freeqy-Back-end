@@ -86,7 +86,7 @@ tests/
 
 كل module يتنقل كامل ومعاه integration tests قبل اللي بعده.
 
-1. **Identity & Auth:** register، login، refresh، OAuth Google/GitHub، confirm email، reset password.
+1. **Identity & Auth:** register، login، refresh، OAuth Google/GitHub، confirm email، reset password. ✅ (الأساس + Identity، شوف docs/adr/0001-clean-architecture.md)
 2. **Users/Profile:** profile، الصور على Cloudinary، skills، education، certificates، social links، track (قائمة ثابتة)، والحقول الجديدة: `University`، `Faculty`، `GraduationYear`، `IsStudent`.
 3. **Catalog (Admin):** Tracks، Skills، Technologies، Categories.
 4. **Teams (جديد):** Team، TeamMember، دعوات الفريق.
