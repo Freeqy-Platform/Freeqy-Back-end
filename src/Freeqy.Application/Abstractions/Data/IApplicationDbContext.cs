@@ -1,4 +1,5 @@
 using Freeqy.Domain.Catalog;
+using Freeqy.Domain.Teams;
 using Freeqy.Domain.Users;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,6 +19,10 @@ public interface IApplicationDbContext
     DbSet<Skill> Skills { get; }
     DbSet<Technology> Technologies { get; }
     DbSet<Category> Categories { get; }
+
+    DbSet<Team> Teams { get; }
+    DbSet<TeamMember> TeamMembers { get; }
+    DbSet<TeamInvitation> TeamInvitations { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }
