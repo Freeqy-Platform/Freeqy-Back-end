@@ -38,7 +38,16 @@ public enum NotificationType
     MeetingCancelled = 17,
 
     /// <summary>Sent once, shortly before the meeting starts, to attendees who didn't decline.</summary>
-    MeetingReminder = 18
+    MeetingReminder = 18,
+
+    /// <summary>To the managers of the project or team when someone applies to one of its openings.</summary>
+    JoinRequestReceived = 19,
+
+    /// <summary>To the applicant (the other managers get <see cref="TeamMemberJoined"/> or <see cref="ProjectMemberJoined"/>).</summary>
+    JoinRequestAccepted = 20,
+
+    /// <summary>To the applicant, rejected by a manager or because the opening filled, closed or its project/team was deleted.</summary>
+    JoinRequestRejected = 21
 }
 
 public static class NotificationTypes
@@ -71,6 +80,8 @@ public sealed class Notification : Entity
     public Guid? ConversationId { get; private set; }
     public Guid? InvitationId { get; private set; }
     public Guid? MeetingId { get; private set; }
+    public Guid? OpeningId { get; private set; }
+    public Guid? JoinRequestId { get; private set; }
 
     public string Title { get; private set; } = string.Empty;
     public string Body { get; private set; } = string.Empty;
@@ -98,6 +109,8 @@ public sealed class Notification : Entity
             ConversationId = content.ConversationId,
             InvitationId = content.InvitationId,
             MeetingId = content.MeetingId,
+            OpeningId = content.OpeningId,
+            JoinRequestId = content.JoinRequestId,
             Title = Truncate(content.Title, TitleMaxLength),
             Body = Truncate(content.Body, BodyMaxLength),
             Count = 1,
@@ -145,7 +158,9 @@ public sealed record NotificationContent(
     Guid? ProjectId = null,
     Guid? ConversationId = null,
     Guid? InvitationId = null,
-    Guid? MeetingId = null);
+    Guid? MeetingId = null,
+    Guid? OpeningId = null,
+    Guid? JoinRequestId = null);
 
 /// <summary>A type the user turned off. No row means the type is on.</summary>
 public sealed class NotificationPreference : Entity

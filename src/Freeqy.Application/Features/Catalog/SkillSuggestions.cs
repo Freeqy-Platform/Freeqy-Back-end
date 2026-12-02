@@ -128,6 +128,17 @@ public sealed class MergeSkillCommandHandler(IApplicationDbContext db)
 
         db.UserSkills.RemoveRange(sourceLinks);
         db.UserSkills.AddRange(sourceUserIds.Except(alreadyHaveTarget).Select(userId => Domain.Users.UserSkill.Create(userId, target.Id)));
+
+        // Openings only take approved skills, but an approved skill can be merged too
+        var openingLinks = await db.OpeningSkills.Where(os => os.SkillId == source.Id).ToListAsync(cancellationToken);
+        var openingIds = openingLinks.Select(l => l.OpeningId).ToList();
+        var openingsWithTarget = await db.OpeningSkills
+            .Where(os => os.SkillId == target.Id && openingIds.Contains(os.OpeningId))
+            .Select(os => os.OpeningId)
+            .ToListAsync(cancellationToken);
+        db.OpeningSkills.RemoveRange(openingLinks);
+        db.OpeningSkills.AddRange(openingIds.Except(openingsWithTarget).Select(id => Domain.Openings.OpeningSkill.Create(id, target.Id)));
+
         db.Skills.Remove(source);
 
         await db.SaveChangesAsync(cancellationToken);

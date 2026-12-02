@@ -1,6 +1,6 @@
 # Freeqy Back-end Roadmap
 
-> آخر تحديث: 2026-12-02. المالك: back-end (مطور واحد). الهدف: تجهيز المنصة للنشر العام، وبعدها التوسع للفريلانس.
+> آخر تحديث: 2026-12-02 (المرحلة 2.1). المالك: back-end (مطور واحد). الهدف: تجهيز المنصة للنشر العام، وبعدها التوسع للفريلانس.
 
 ## الرؤية
 
@@ -109,11 +109,12 @@ tests/
 
 ## المرحلة 2: Features التعاون والـ Team Finding (4-6 أسابيع)
 
-### 2.1 Openings و Join Requests (أعلى أولوية)
+### 2.1 Openings و Join Requests (أعلى أولوية) ✅
 
-- `ProjectOpening`: Title (مثلاً "Flutter Developer")، Skills مطلوبة، عدد، Status (Open/Filled/Closed).
-- `JoinRequest`: المستخدم يقدّم على Opening برسالة. الـ Owner/Lead يقبل أو يرفض، وده بيعمل notification و domain event.
-- نفس الفكرة للـ Team: "Team بتدوّر على عضو".
+- [x] `Opening` للمشروع أو للـ Team: Title (مثلاً "Flutter Developer")، Skills من الـ catalog، عدد الأماكن، Status (Open/Filled/Closed) بيتحوّل لـ Filled لوحده، وتاريخ قفل اختياري.
+- [x] `JoinRequest`: المستخدم يقدّم برسالة اختيارية، ويقدر يسحبها. الـ Owner/Lead (أو Owner/Admin الـ Team) يقبل أو يرفض بسبب اختياري، والقبول بيدخّله Member.
+- [x] Notifications و domain events: طلب جديد للـ managers، والقبول والرفض لصاحب الطلب. ولما الـ Opening تتملى أو تتقفل أو المشروع يتمسح، الطلبات الـ pending بتترفض لوحدها.
+- التفاصيل والقرارات في `docs/HANDOFF.md`.
 
 ### 2.2 Discovery و Matching (من غير AI)
 

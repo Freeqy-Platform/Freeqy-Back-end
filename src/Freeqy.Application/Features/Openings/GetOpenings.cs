@@ -1,0 +1,211 @@
+using FluentValidation;
+using Freeqy.Application.Abstractions.Authentication;
+using Freeqy.Application.Abstractions.Data;
+using Freeqy.Application.Abstractions.Messaging;
+using Freeqy.Domain.Common;
+using Freeqy.Domain.Openings;
+using Freeqy.Domain.Projects;
+using Freeqy.Domain.Teams;
+
+namespace Freeqy.Application.Features.Openings;
+
+// ---------- One opening ----------
+
+/// <summary>Anyone who can see the project or team.</summary>
+public sealed record GetOpeningQuery(Guid OpeningId) : IQuery<OpeningDetailsResponse>;
+
+public sealed class GetOpeningQueryHandler(IApplicationDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+    : IQueryHandler<GetOpeningQuery, OpeningDetailsResponse>
+{
+    public async ValueTask<Result<OpeningDetailsResponse>> Handle(GetOpeningQuery query, CancellationToken cancellationToken)
+    {
+        var userId = currentUser.Id!.Value;
+        if (await db.LoadOpeningAsync(query.OpeningId, userId, cancellationToken) is not ({ } opening, { } host))
+            return OpeningErrors.NotFound;
+
+        if (host.Guard(userId, OpeningErrors.NotFound) is { } denied)
+            return denied;
+
+        return await db.ToDetailsAsync(opening, host, userId, timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
+    }
+}
+
+// ---------- A project's or team's openings ----------
+
+/// <summary>
+/// Openings of exactly one of <paramref name="ProjectId"/> and <paramref name="TeamId"/>, newest first. By default
+/// the ones taking requests; <paramref name="IncludeClosed"/> adds filled, closed and expired ones.
+/// </summary>
+public sealed record ListOpeningsQuery(
+    Guid? ProjectId,
+    Guid? TeamId,
+    bool IncludeClosed = false,
+    int Page = 1,
+    int PageSize = Paging.DefaultPageSize) : IQuery<PagedResponse<OpeningSummaryResponse>>;
+
+internal sealed class ListOpeningsQueryValidator : AbstractValidator<ListOpeningsQuery>
+{
+    public ListOpeningsQueryValidator()
+    {
+        this.ValidPaging(x => x.Page, x => x.PageSize);
+        RuleFor(x => x).Must(x => x.ProjectId is not null ^ x.TeamId is not null).OverridePropertyName("Host");
+    }
+}
+
+public sealed class ListOpeningsQueryHandler(IApplicationDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+    : IQueryHandler<ListOpeningsQuery, PagedResponse<OpeningSummaryResponse>>
+{
+    public async ValueTask<Result<PagedResponse<OpeningSummaryResponse>>> Handle(ListOpeningsQuery query, CancellationToken cancellationToken)
+    {
+        var userId = currentUser.Id!.Value;
+        var (host, notFound) = await db.LoadHostAsync(query.ProjectId, query.TeamId, userId, cancellationToken);
+        if (host is null)
+            return notFound;
+
+        if (host.Guard(userId, notFound) is { } denied)
+            return denied;
+
+        var openings = host.ProjectId is { } id
+            ? db.Openings.Where(o => o.ProjectId == id)
+            : db.Openings.Where(o => o.TeamId == host.TeamId);
+        if (!query.IncludeClosed)
+            openings = openings.TakingRequests(timeProvider.GetUtcNow().UtcDateTime);
+
+        return await openings.ToSummaries(db, userId).ToPagedAsync(query.Page, query.PageSize, cancellationToken);
+    }
+}
+
+// ---------- Browse ----------
+
+public enum OpeningHostType
+{
+    Project = 1,
+    Team = 2
+}
+
+/// <summary>
+/// Openings taking requests across public projects (not archived) and public teams, newest first. Filters: title
+/// search, a required skill, project or team openings.
+/// </summary>
+public sealed record BrowseOpeningsQuery(
+    string? Search = null,
+    Guid? SkillId = null,
+    OpeningHostType? HostType = null,
+    int Page = 1,
+    int PageSize = Paging.DefaultPageSize) : IQuery<PagedResponse<OpeningSummaryResponse>>;
+
+internal sealed class BrowseOpeningsQueryValidator : AbstractValidator<BrowseOpeningsQuery>
+{
+    public BrowseOpeningsQueryValidator()
+    {
+        this.ValidPaging(x => x.Page, x => x.PageSize);
+        RuleFor(x => x.Search).MaximumLength(100);
+        RuleFor(x => x.HostType).IsInEnum();
+    }
+}
+
+public sealed class BrowseOpeningsQueryHandler(IApplicationDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+    : IQueryHandler<BrowseOpeningsQuery, PagedResponse<OpeningSummaryResponse>>
+{
+    public async ValueTask<Result<PagedResponse<OpeningSummaryResponse>>> Handle(BrowseOpeningsQuery query, CancellationToken cancellationToken)
+    {
+        var userId = currentUser.Id!.Value;
+
+        var openings = db.Openings
+            .TakingRequests(timeProvider.GetUtcNow().UtcDateTime)
+            .Where(o =>
+                (o.ProjectId != null && db.Projects.Any(p =>
+                    p.Id == o.ProjectId && p.Visibility == ProjectVisibility.Public && p.Status != ProjectStatus.Archived)) ||
+                (o.TeamId != null && db.Teams.Any(t => t.Id == o.TeamId && t.Visibility == TeamVisibility.Public)));
+
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var search = query.Search.Trim();
+            openings = openings.Where(o => o.Title.Contains(search));
+        }
+
+        if (query.SkillId is { } skillId)
+            openings = openings.Where(o => o.Skills.Any(s => s.SkillId == skillId));
+
+        openings = query.HostType switch
+        {
+            OpeningHostType.Project => openings.Where(o => o.ProjectId != null),
+            OpeningHostType.Team => openings.Where(o => o.TeamId != null),
+            _ => openings
+        };
+
+        return await openings.ToSummaries(db, userId).ToPagedAsync(query.Page, query.PageSize, cancellationToken);
+    }
+}
+
+// ---------- Requests of an opening ----------
+
+/// <summary>Managers only. By default the pending ones; <paramref name="Status"/> picks another.</summary>
+public sealed record ListJoinRequestsQuery(
+    Guid OpeningId,
+    JoinRequestStatus? Status = JoinRequestStatus.Pending,
+    int Page = 1,
+    int PageSize = Paging.DefaultPageSize) : IQuery<PagedResponse<JoinRequestResponse>>;
+
+internal sealed class ListJoinRequestsQueryValidator : AbstractValidator<ListJoinRequestsQuery>
+{
+    public ListJoinRequestsQueryValidator()
+    {
+        this.ValidPaging(x => x.Page, x => x.PageSize);
+        RuleFor(x => x.Status).IsInEnum();
+    }
+}
+
+public sealed class ListJoinRequestsQueryHandler(IApplicationDbContext db, ICurrentUser currentUser)
+    : IQueryHandler<ListJoinRequestsQuery, PagedResponse<JoinRequestResponse>>
+{
+    public async ValueTask<Result<PagedResponse<JoinRequestResponse>>> Handle(ListJoinRequestsQuery query, CancellationToken cancellationToken)
+    {
+        var userId = currentUser.Id!.Value;
+        if (await db.LoadOpeningAsync(query.OpeningId, userId, cancellationToken) is not (_, { } host))
+            return OpeningErrors.NotFound;
+
+        if (host.Guard(userId, OpeningErrors.NotFound) is { } denied)
+            return denied;
+
+        if (!host.Scope.CanManage(userId))
+            return OpeningErrors.NotAllowed;
+
+        var requests = db.JoinRequests.Where(r => r.OpeningId == query.OpeningId);
+        if (query.Status is { } status)
+            requests = requests.Where(r => r.Status == status);
+
+        return await requests.ToResponses(db).ToPagedAsync(query.Page, query.PageSize, cancellationToken);
+    }
+}
+
+// ---------- Mine ----------
+
+/// <summary>The caller's requests, newest first, optionally of one status.</summary>
+public sealed record ListMyJoinRequestsQuery(
+    JoinRequestStatus? Status = null,
+    int Page = 1,
+    int PageSize = Paging.DefaultPageSize) : IQuery<PagedResponse<JoinRequestResponse>>;
+
+internal sealed class ListMyJoinRequestsQueryValidator : AbstractValidator<ListMyJoinRequestsQuery>
+{
+    public ListMyJoinRequestsQueryValidator()
+    {
+        this.ValidPaging(x => x.Page, x => x.PageSize);
+        RuleFor(x => x.Status).IsInEnum();
+    }
+}
+
+public sealed class ListMyJoinRequestsQueryHandler(IApplicationDbContext db, ICurrentUser currentUser)
+    : IQueryHandler<ListMyJoinRequestsQuery, PagedResponse<JoinRequestResponse>>
+{
+    public async ValueTask<Result<PagedResponse<JoinRequestResponse>>> Handle(ListMyJoinRequestsQuery query, CancellationToken cancellationToken)
+    {
+        var userId = currentUser.Id!.Value;
+        var requests = db.JoinRequests.Where(r => r.ApplicantId == userId);
+        if (query.Status is { } status)
+            requests = requests.Where(r => r.Status == status);
+
+        return await requests.ToResponses(db).ToPagedAsync(query.Page, query.PageSize, cancellationToken);
+    }
+}

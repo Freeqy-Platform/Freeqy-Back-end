@@ -43,8 +43,12 @@ public enum ProjectRole
 
 public sealed record ProjectInvitationCreated(Guid ProjectId, Guid InvitationId, Guid InviteeId, Guid InvitedById) : IDomainEvent;
 
-/// <summary>The user accepted <paramref name="InvitationId"/>, sent by <paramref name="InvitedById"/>.</summary>
-public sealed record ProjectMemberJoined(Guid ProjectId, Guid UserId, Guid InvitationId, Guid InvitedById) : IDomainEvent;
+/// <summary>
+/// The user joined, by accepting <paramref name="InvitationId"/> or through an accepted <paramref name="JoinRequestId"/>
+/// (exactly one is set). <paramref name="AddedById"/> is the inviter or the manager who accepted the request.
+/// </summary>
+public sealed record ProjectMemberJoined(
+    Guid ProjectId, Guid UserId, Guid AddedById, Guid? InvitationId = null, Guid? JoinRequestId = null) : IDomainEvent;
 
 public sealed record ProjectInvitationDeclined(Guid ProjectId, Guid InvitationId, Guid InviteeId, Guid InvitedById) : IDomainEvent;
 
@@ -251,8 +255,32 @@ public sealed class Project : Entity, IAuditable, ISoftDeletable
 
         invitation.Respond(InvitationStatus.Accepted, now);
         _members.Add(ProjectMember.Create(Id, userId, invitation.Role, now));
-        Raise(new ProjectMemberJoined(Id, userId, invitation.Id, invitation.InvitedById));
+        Raise(new ProjectMemberJoined(Id, userId, invitation.InvitedById, InvitationId: invitation.Id));
 
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Why <paramref name="userId"/> can't join right now (archived, already a member, full), or null.
+    /// Team managers of a team-owned project aren't members here; the opening scope covers them.
+    /// </summary>
+    public Error? JoinBlocker(Guid userId) =>
+        Status == ProjectStatus.Archived ? ProjectErrors.Archived
+        : IsMember(userId) ? ProjectErrors.AlreadyMember
+        : _members.Count >= MaxMembers ? ProjectErrors.ProjectFull
+        : null;
+
+    /// <summary>A manager accepted <paramref name="joinRequestId"/>: the applicant joins as Member.</summary>
+    public Result AddMemberFromRequest(ProjectActor actor, Guid userId, Guid joinRequestId, DateTime now)
+    {
+        if (!actor.CanManage)
+            return ProjectErrors.NotAllowed;
+
+        if (JoinBlocker(userId) is { } blocked)
+            return blocked;
+
+        _members.Add(ProjectMember.Create(Id, userId, ProjectRole.Member, now));
+        Raise(new ProjectMemberJoined(Id, userId, actor.UserId, JoinRequestId: joinRequestId));
         return Result.Success();
     }
 

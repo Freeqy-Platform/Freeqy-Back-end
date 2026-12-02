@@ -121,7 +121,7 @@ public class NotificationSourceEventTests
         team.Accept(invitation.Id, _member, Now).IsSuccess.ShouldBeTrue();
 
         team.DomainEvents.OfType<TeamMemberJoined>().ShouldHaveSingleItem()
-            .ShouldBe(new TeamMemberJoined(team.Id, _member, invitation.Id, _owner));
+            .ShouldBe(new TeamMemberJoined(team.Id, _member, _owner, InvitationId: invitation.Id));
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public class NotificationSourceEventTests
         project.Delete(owner).IsSuccess.ShouldBeTrue();
 
         project.DomainEvents.OfType<ProjectMemberJoined>().ShouldHaveSingleItem()
-            .ShouldBe(new ProjectMemberJoined(project.Id, _member, invitation.Id, _owner));
+            .ShouldBe(new ProjectMemberJoined(project.Id, _member, _owner, InvitationId: invitation.Id));
         project.DomainEvents.OfType<ProjectMemberRoleChanged>().ShouldHaveSingleItem()
             .ShouldBe(new ProjectMemberRoleChanged(project.Id, _member, ProjectRole.Lead, _owner));
         project.DomainEvents.OfType<ProjectMemberLeft>().ShouldHaveSingleItem()

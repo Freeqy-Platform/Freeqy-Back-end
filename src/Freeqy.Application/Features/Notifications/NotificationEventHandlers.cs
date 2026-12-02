@@ -3,6 +3,7 @@ using Freeqy.Application.Abstractions.Data;
 using Freeqy.Domain.Meetings;
 using Freeqy.Domain.Messaging;
 using Freeqy.Domain.Notifications;
+using Freeqy.Domain.Openings;
 using Freeqy.Domain.Projects;
 using Freeqy.Domain.Teams;
 using Mediator;
@@ -38,7 +39,9 @@ public sealed class NotificationEventsHandler(
     INotificationHandler<MeetingScheduled>,
     INotificationHandler<MeetingUpdated>,
     INotificationHandler<MeetingCancelled>,
-    INotificationHandler<MeetingReminderDue>
+    INotificationHandler<MeetingReminderDue>,
+    INotificationHandler<JoinRequestCreated>,
+    INotificationHandler<JoinRequestRejected>
 {
     // ---------- Teams ----------
 
@@ -58,16 +61,30 @@ public sealed class NotificationEventsHandler(
             ActorId: e.InviteeId, TeamId: e.TeamId, InvitationId: e.InvitationId), ct);
     }, cancellationToken);
 
-    /// <summary>The inviter hears that the invitation was accepted; the other managers that someone joined.</summary>
+    /// <summary>
+    /// Invitation: the inviter hears that it was accepted. Join request: the applicant hears that they are in.
+    /// The other managers hear that someone joined.
+    /// </summary>
     public ValueTask Handle(TeamMemberJoined e, CancellationToken cancellationToken) => Run(e, async ct =>
     {
         var (member, team) = (await NameOfUser(e.UserId, ct), await NameOfTeam(e.TeamId, ct));
-        await dispatcher.SendAsync([e.InvitedById], new NotificationContent(
-            NotificationType.InvitationAccepted, "Invitation accepted", $"{member} accepted your invitation to the team {team}.",
-            ActorId: e.UserId, TeamId: e.TeamId, InvitationId: e.InvitationId), ct);
+        if (e.JoinRequestId is { } requestId)
+        {
+            var (adder, opening) = (await NameOfUser(e.AddedById, ct), await OpeningOfRequest(requestId, ct));
+            await dispatcher.SendAsync([e.UserId], new NotificationContent(
+                NotificationType.JoinRequestAccepted, "Join request accepted",
+                $"{adder} accepted your request to join the team {team} as {opening?.Title ?? "a member"}.",
+                ActorId: e.AddedById, TeamId: e.TeamId, OpeningId: opening?.Id, JoinRequestId: requestId), ct);
+        }
+        else
+        {
+            await dispatcher.SendAsync([e.AddedById], new NotificationContent(
+                NotificationType.InvitationAccepted, "Invitation accepted", $"{member} accepted your invitation to the team {team}.",
+                ActorId: e.UserId, TeamId: e.TeamId, InvitationId: e.InvitationId), ct);
+        }
 
         var managers = await TeamManagers(e.TeamId, ct);
-        await dispatcher.SendAsync(managers.Where(id => id != e.InvitedById), new NotificationContent(
+        await dispatcher.SendAsync(managers.Where(id => id != e.AddedById && id != e.UserId), new NotificationContent(
             NotificationType.TeamMemberJoined, "New team member", $"{member} joined the team {team}.",
             ActorId: e.UserId, TeamId: e.TeamId), ct);
     }, cancellationToken);
@@ -120,15 +137,27 @@ public sealed class NotificationEventsHandler(
             ActorId: e.InviteeId, ProjectId: e.ProjectId, InvitationId: e.InvitationId), ct);
     }, cancellationToken);
 
+    /// <summary>Same as <see cref="Handle(TeamMemberJoined, CancellationToken)"/>, for projects.</summary>
     public ValueTask Handle(ProjectMemberJoined e, CancellationToken cancellationToken) => Run(e, async ct =>
     {
         var (member, project) = (await NameOfUser(e.UserId, ct), await NameOfProject(e.ProjectId, ct));
-        await dispatcher.SendAsync([e.InvitedById], new NotificationContent(
-            NotificationType.InvitationAccepted, "Invitation accepted", $"{member} accepted your invitation to the project {project}.",
-            ActorId: e.UserId, ProjectId: e.ProjectId, InvitationId: e.InvitationId), ct);
+        if (e.JoinRequestId is { } requestId)
+        {
+            var (adder, opening) = (await NameOfUser(e.AddedById, ct), await OpeningOfRequest(requestId, ct));
+            await dispatcher.SendAsync([e.UserId], new NotificationContent(
+                NotificationType.JoinRequestAccepted, "Join request accepted",
+                $"{adder} accepted your request to join the project {project} as {opening?.Title ?? "a member"}.",
+                ActorId: e.AddedById, ProjectId: e.ProjectId, OpeningId: opening?.Id, JoinRequestId: requestId), ct);
+        }
+        else
+        {
+            await dispatcher.SendAsync([e.AddedById], new NotificationContent(
+                NotificationType.InvitationAccepted, "Invitation accepted", $"{member} accepted your invitation to the project {project}.",
+                ActorId: e.UserId, ProjectId: e.ProjectId, InvitationId: e.InvitationId), ct);
+        }
 
         var managers = await ProjectManagers(e.ProjectId, ct);
-        await dispatcher.SendAsync(managers.Where(id => id != e.InvitedById), new NotificationContent(
+        await dispatcher.SendAsync(managers.Where(id => id != e.AddedById && id != e.UserId), new NotificationContent(
             NotificationType.ProjectMemberJoined, "New project member", $"{member} joined the project {project}.",
             ActorId: e.UserId, ProjectId: e.ProjectId), ct);
     }, cancellationToken);
@@ -298,6 +327,62 @@ public sealed class NotificationEventsHandler(
     {
         public NotificationContent Content(NotificationType type, string title, string body, Guid? actorId) =>
             new(type, title, body, ActorId: actorId, TeamId: TeamId, ProjectId: ProjectId, MeetingId: Id);
+    }
+
+    // ---------- Openings ----------
+
+    /// <summary>To the managers of the opening's project or team.</summary>
+    public ValueTask Handle(JoinRequestCreated e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        if (await OpeningInfo(e.OpeningId, ct) is not { } opening)
+            return;
+
+        var managers = opening.ProjectId is { } projectId ? await ProjectManagers(projectId, ct) : await TeamManagers(opening.TeamId!.Value, ct);
+        var applicant = await NameOfUser(e.ApplicantId, ct);
+        await dispatcher.SendAsync(managers, opening.Content(
+            NotificationType.JoinRequestReceived, "New join request",
+            $"{applicant} asked to join {opening.HostLabel} as {opening.Title}.", e.ApplicantId, e.JoinRequestId), ct);
+    }, cancellationToken);
+
+    /// <summary>To the applicant, whether a manager rejected it or the opening filled, closed or lost its host.</summary>
+    public ValueTask Handle(JoinRequestRejected e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        if (await OpeningInfo(e.OpeningId, ct) is not { } opening)
+            return;
+
+        var body = $"Your request to join {opening.HostLabel} as {opening.Title} was declined.";
+        if (e.Reason is { } reason)
+            body += e.RejectedById is null ? $" {reason}" : $" Reason: {reason}";
+
+        await dispatcher.SendAsync([e.ApplicantId], opening.Content(
+            NotificationType.JoinRequestRejected, "Join request declined", body, e.RejectedById, e.JoinRequestId), ct);
+    }, cancellationToken);
+
+    private async Task<OpeningInfoRow?> OpeningInfo(Guid openingId, CancellationToken ct)
+    {
+        var opening = await db.Openings
+            .Where(o => o.Id == openingId)
+            .Select(o => new { o.Title, o.ProjectId, o.TeamId })
+            .FirstOrDefaultAsync(ct);
+        if (opening is null)
+            return null;
+
+        var hostLabel = opening.ProjectId is { } projectId
+            ? $"the project {await NameOfProject(projectId, ct)}"
+            : $"the team {await NameOfTeam(opening.TeamId!.Value, ct)}";
+        return new OpeningInfoRow(openingId, opening.Title, opening.ProjectId, opening.TeamId, hostLabel);
+    }
+
+    private async Task<OpeningInfoRow?> OpeningOfRequest(Guid requestId, CancellationToken ct)
+    {
+        var openingId = await db.JoinRequests.Where(r => r.Id == requestId).Select(r => (Guid?)r.OpeningId).FirstOrDefaultAsync(ct);
+        return openingId is null ? null : await OpeningInfo(openingId.Value, ct);
+    }
+
+    private sealed record OpeningInfoRow(Guid Id, string Title, Guid? ProjectId, Guid? TeamId, string HostLabel)
+    {
+        public NotificationContent Content(NotificationType type, string title, string body, Guid? actorId, Guid requestId) =>
+            new(type, title, body, ActorId: actorId, TeamId: TeamId, ProjectId: ProjectId, OpeningId: Id, JoinRequestId: requestId);
     }
 
     // ---------- Helpers ----------
