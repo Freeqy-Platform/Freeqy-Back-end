@@ -22,6 +22,15 @@ public sealed record TeamInvitationCreated(Guid TeamId, Guid InvitationId, Guid 
 
 public sealed record TeamMemberJoined(Guid TeamId, Guid UserId) : IDomainEvent;
 
+public sealed record TeamCreated(Guid TeamId) : IDomainEvent;
+
+/// <summary>The user left or was removed.</summary>
+public sealed record TeamMemberLeft(Guid TeamId, Guid UserId) : IDomainEvent;
+
+public sealed record TeamMemberRoleChanged(Guid TeamId, Guid UserId, TeamRole Role) : IDomainEvent;
+
+public sealed record TeamDeleted(Guid TeamId) : IDomainEvent;
+
 /// <summary>
 /// A lasting group of users that can own projects. Rules:
 /// <list type="bullet">
@@ -63,6 +72,7 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
         var team = new Team();
         team.SetDetails(name, description, visibility);
         team._members.Add(TeamMember.Create(team.Id, ownerId, TeamRole.Owner, now));
+        team.Raise(new TeamCreated(team.Id));
         return team;
     }
 
@@ -186,6 +196,7 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
             return TeamErrors.InvalidRole;
 
         member.ChangeRole(role);
+        Raise(new TeamMemberRoleChanged(Id, memberId, role));
         return Result.Success();
     }
 
@@ -205,6 +216,8 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
 
         current.ChangeRole(TeamRole.Admin);
         next.ChangeRole(TeamRole.Owner);
+        Raise(new TeamMemberRoleChanged(Id, actorId, TeamRole.Admin));
+        Raise(new TeamMemberRoleChanged(Id, newOwnerId, TeamRole.Owner));
         return Result.Success();
     }
 
@@ -227,6 +240,7 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
             return TeamErrors.NotAllowed;
 
         _members.Remove(member);
+        Raise(new TeamMemberLeft(Id, memberId));
         return Result.Success();
     }
 
@@ -240,6 +254,7 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
             return TeamErrors.OwnerCannotLeave;
 
         _members.Remove(member);
+        Raise(new TeamMemberLeft(Id, userId));
         return Result.Success();
     }
 
@@ -249,6 +264,7 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
             return TeamErrors.NotAllowed;
 
         // The persistence layer turns the delete into a soft delete
+        Raise(new TeamDeleted(Id));
         return Result.Success();
     }
 

@@ -91,7 +91,7 @@ tests/
 3. **Catalog (Admin):** Tracks، Skills، Technologies، Categories. ✅
 4. **Teams (جديد):** Team، TeamMember، دعوات الفريق. ✅
 5. **Projects:** CRUD، visibility، status، members، invitations. المشروع `OwnerType`: User أو Team، ونقل المشروع من User لـ Team. ✅
-6. **Messaging:** DMs، محادثة الفريق والمشروع، Channels، و `LastReadAt` بدل read receipts.
+6. **Messaging:** DMs، محادثة الفريق والمشروع، Channels (عامة وخاصة)، و `LastReadAt` بدل read receipts، و SignalR hub على `/hubs/chat`. ✅
 7. **Notifications:** In-app و SignalR و preferences.
 8. **Meetings**
 
