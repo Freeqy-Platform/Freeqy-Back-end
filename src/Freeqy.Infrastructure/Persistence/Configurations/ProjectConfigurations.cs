@@ -42,7 +42,7 @@ internal sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
 
         builder.HasIndex(p => p.OwnerUserId);
         builder.HasIndex(p => p.OwnerTeamId);
-        builder.HasIndex(p => new { p.Visibility, p.Status });
+        builder.HasIndex(p => new { p.Visibility, p.Status, p.CreatedAt });
     }
 }
 

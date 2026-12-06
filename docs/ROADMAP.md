@@ -1,6 +1,6 @@
 # Freeqy Back-end Roadmap
 
-> آخر تحديث: 2026-12-02 (المرحلة 2.1). المالك: back-end (مطور واحد). الهدف: تجهيز المنصة للنشر العام، وبعدها التوسع للفريلانس.
+> آخر تحديث: 2026-12-06 (المرحلة 2.2). المالك: back-end (مطور واحد). الهدف: تجهيز المنصة للنشر العام، وبعدها التوسع للفريلانس.
 
 ## الرؤية
 
@@ -116,11 +116,12 @@ tests/
 - [x] Notifications و domain events: طلب جديد للـ managers، والقبول والرفض لصاحب الطلب. ولما الـ Opening تتملى أو تتقفل أو المشروع يتمسح، الطلبات الـ pending بتترفض لوحدها.
 - التفاصيل والقرارات في `docs/HANDOFF.md`.
 
-### 2.2 Discovery و Matching (من غير AI)
+### 2.2 Discovery و Matching (من غير AI) ✅
 
-- بحث في المشاريع بالـ keyword والـ category والـ technology والـ skills المطلوبة والجامعة. Full-text search على SQL Server.
-- "مشاريع مناسبة ليك": score حسب تطابق skills المستخدم مع skills الـ Openings.
-- "أعضاء مقترحين": العكس، و filter بنفس الجامعة/الكلية.
+- [x] بحث Full-Text Search على SQL Server (`mssql-server-fts` مع Docker image مخصصة في `docker/mssql-fts/Dockerfile`) في المشاريع والـ Teams والـ Openings بالـ keyword والـ category والـ technologies والـ skills المطلوبة والجامعة و`hasOpenings`، مع ترتيب (`Newest` / `Relevant`) وpagination، وإتاحة البحث العام بدون تسجيل دخول مع إخفاء الـ private.
+- [x] "مشاريع مناسبة ليك" و"Openings مناسبة ليك" (`/api/v1/discovery/projects` و`/api/v1/discovery/openings`): score حسب تطابق الـ skills الـ Approved مع `OpeningSkills` المفتوحة + bonus لنفس الجامعة والكلية، مع استبعاد المشاريع الـ private و`Archived`/`Completed` واللي المستخدم عضو فيها أو مقدّم/مدعو عليها.
+- [x] "أعضاء مقترحين" للـ Opening والمشروع والـ Team (`/suggested-members` للـ managers بس): score بالتطابق + أولوية `Available` + نفس الجامعة/الكلية، مع استبعاد الأعضاء الحاليين والـ pending requests/invitations والمحظورين و`NotLookingForProjects` (وكمان استبعاد `NotLookingForProjects` افتراضياً في `GET /api/v1/users`)، ومن غير إظهار email أو phone.
+- التفاصيل والقرارات في `docs/HANDOFF.md`.
 
 ### 2.3 Tasks و Kanban
 

@@ -1122,9 +1122,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 column: "OwnerUserId");
 
             migrationBuilder.CreateIndex(
-                name: "IX_Projects_Visibility_Status",
+                name: "IX_Projects_Visibility_Status_CreatedAt",
                 table: "Projects",
-                columns: new[] { "Visibility", "Status" });
+                columns: new[] { "Visibility", "Status", "CreatedAt" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_ProjectTechnologies_TechnologyId",
@@ -1192,6 +1192,11 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 filter: "[DeletedAt] IS NULL");
 
             migrationBuilder.CreateIndex(
+                name: "IX_Teams_Visibility_CreatedAt",
+                table: "Teams",
+                columns: new[] { "Visibility", "CreatedAt" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Technologies_NormalizedName",
                 table: "Technologies",
                 column: "NormalizedName",
@@ -1219,9 +1224,19 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 column: "NormalizedEmail");
 
             migrationBuilder.CreateIndex(
+                name: "IX_Users_EmailConfirmed_BlockedAt_Availability",
+                table: "Users",
+                columns: new[] { "EmailConfirmed", "BlockedAt", "Availability" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Users_TrackId",
                 table: "Users",
                 column: "TrackId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Users_University",
+                table: "Users",
+                column: "University");
 
             migrationBuilder.CreateIndex(
                 name: "UserNameIndex",
@@ -1240,11 +1255,15 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 table: "UserSocialLinks",
                 columns: new[] { "UserId", "Platform" },
                 unique: true);
+
+            migrationBuilder.AddFullTextSearch();
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropFullTextSearch();
+
             migrationBuilder.DropTable(
                 name: "AspNetRoleClaims");
 

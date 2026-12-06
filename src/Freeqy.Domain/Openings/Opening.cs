@@ -60,7 +60,7 @@ public sealed class OpeningScope
 
     public bool CanManage(Guid userId) => Managers.Contains(userId);
 
-    public bool IsVisibleTo(Guid userId) => IsPublic || IsMember(userId);
+    public bool IsVisibleTo(Guid? userId) => IsPublic || (userId is { } id && IsMember(id));
 
     /// <summary>Why <paramref name="userId"/> can't join (already in, full, archived project), or null.</summary>
     public Error? JoinBlocker(Guid userId) =>

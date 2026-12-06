@@ -3,7 +3,9 @@ using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
 using Freeqy.Domain.Common;
+using Freeqy.Domain.Openings;
 using Freeqy.Domain.Projects;
+using Freeqy.Domain.Teams;
 using Microsoft.EntityFrameworkCore;
 
 namespace Freeqy.Application.Features.Projects;
@@ -50,6 +52,7 @@ public sealed class GetProjectQueryHandler(IApplicationDbContext db, ICurrentUse
 
 /// <summary>
 /// Projects the caller can see (public ones, plus private ones they belong to), filtered and paginated.
+/// Search runs SQL Server Full-Text Search across project name, description and taking-requests openings.
 /// With <paramref name="Mine"/>: only projects the caller is in or manages through their team.
 /// </summary>
 public sealed record ListProjectsQuery(
@@ -57,9 +60,14 @@ public sealed record ListProjectsQuery(
     ProjectStatus? Status = null,
     Guid? CategoryId = null,
     Guid? TechnologyId = null,
+    Guid[]? TechnologyIds = null,
+    Guid[]? SkillIds = null,
+    string? University = null,
+    bool HasOpenings = false,
     Guid? TeamId = null,
     Guid? OwnerUserId = null,
     bool Mine = false,
+    SearchSort? Sort = null,
     int Page = 1,
     int PageSize = Paging.DefaultPageSize) : IQuery<PagedResponse<ProjectSummaryResponse>>;
 
@@ -69,25 +77,33 @@ internal sealed class ListProjectsQueryValidator : AbstractValidator<ListProject
     {
         RuleFor(x => x.Search).MaximumLength(Project.NameMaxLength);
         RuleFor(x => x.Status).IsInEnum();
+        RuleFor(x => x.Sort).IsInEnum();
+        RuleFor(x => x.University).MaximumLength(200);
+        RuleFor(x => x.TechnologyIds)
+            .Must(ids => ids is null || (ids.Length <= 20 && ids.All(id => id != Guid.Empty)))
+            .WithMessage("Pick up to 20 non-empty technology ids.");
+        RuleFor(x => x.SkillIds)
+            .Must(ids => ids is null || (ids.Length <= 20 && ids.All(id => id != Guid.Empty)))
+            .WithMessage("Pick up to 20 non-empty skill ids.");
         this.ValidPaging(x => x.Page, x => x.PageSize);
     }
 }
 
-public sealed class ListProjectsQueryHandler(IApplicationDbContext db, ICurrentUser currentUser)
+public sealed class ListProjectsQueryHandler(
+    IApplicationDbContext db,
+    ICurrentUser currentUser,
+    IFullTextSearch fullTextSearch,
+    TimeProvider timeProvider)
     : IQueryHandler<ListProjectsQuery, PagedResponse<ProjectSummaryResponse>>
 {
     public async ValueTask<Result<PagedResponse<ProjectSummaryResponse>>> Handle(ListProjectsQuery query, CancellationToken cancellationToken)
     {
         var userId = currentUser.Id;
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+
         var projects = query.Mine && userId is not null
             ? db.Projects.AccessibleTo(db, userId.Value)
             : db.Projects.VisibleTo(db, userId);
-
-        if (!string.IsNullOrWhiteSpace(query.Search))
-        {
-            var search = Project.Normalize(query.Search);
-            projects = projects.Where(p => p.NormalizedName.Contains(search));
-        }
 
         if (query.Status is { } status)
             projects = projects.Where(p => p.Status == status);
@@ -95,8 +111,42 @@ public sealed class ListProjectsQueryHandler(IApplicationDbContext db, ICurrentU
         if (query.CategoryId is { } categoryId)
             projects = projects.Where(p => p.CategoryId == categoryId);
 
-        if (query.TechnologyId is { } technologyId)
-            projects = projects.Where(p => p.Technologies.Any(t => t.TechnologyId == technologyId));
+        var technologyIds = CollectIds(query.TechnologyId, query.TechnologyIds);
+        if (technologyIds.Count > 0)
+            projects = projects.Where(p => p.Technologies.Any(t => technologyIds.Contains(t.TechnologyId)));
+
+        var skillIds = CollectIds(null, query.SkillIds);
+        if (skillIds.Count > 0)
+        {
+            projects = projects.Where(p =>
+                p.Status != ProjectStatus.Archived &&
+                db.Openings.Any(o =>
+                    o.ProjectId == p.Id &&
+                    o.Status == OpeningStatus.Open &&
+                    (o.ClosesAt == null || o.ClosesAt > now) &&
+                    o.Skills.Any(s => skillIds.Contains(s.SkillId))));
+        }
+
+        if (query.HasOpenings)
+        {
+            projects = projects.Where(p =>
+                p.Status != ProjectStatus.Archived &&
+                db.Openings.Any(o =>
+                    o.ProjectId == p.Id &&
+                    o.Status == OpeningStatus.Open &&
+                    (o.ClosesAt == null || o.ClosesAt > now)));
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.University))
+        {
+            var university = query.University.Trim();
+            projects = projects.Where(p =>
+                p.Members.Any(m => db.Users.Any(u => u.Id == m.UserId && u.University != null && u.University.Contains(university))) ||
+                (p.OwnerTeamId != null && db.TeamMembers.Any(tm =>
+                    tm.TeamId == p.OwnerTeamId &&
+                    (tm.Role == TeamRole.Owner || tm.Role == TeamRole.Admin) &&
+                    db.Users.Any(u => u.Id == tm.UserId && u.University != null && u.University.Contains(university)))));
+        }
 
         if (query.TeamId is { } teamId)
             projects = projects.Where(p => p.OwnerTeamId == teamId);
@@ -104,9 +154,54 @@ public sealed class ListProjectsQueryHandler(IApplicationDbContext db, ICurrentU
         if (query.OwnerUserId is { } ownerUserId)
             projects = projects.Where(p => p.OwnerUserId == ownerUserId);
 
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            if (FullTextQuery.BuildContainsCondition(query.Search) is null)
+                return new PagedResponse<ProjectSummaryResponse>([], query.Page, query.PageSize, 0);
+
+            var ranked = projects.Join(
+                fullTextSearch.SearchProjects(query.Search, now),
+                p => p.Id,
+                h => h.Id,
+                (p, h) => new { Project = p, h.Rank });
+
+            var total = await ranked.CountAsync(cancellationToken);
+            if (total == 0)
+                return new PagedResponse<ProjectSummaryResponse>([], query.Page, query.PageSize, 0);
+
+            var sort = query.Sort ?? SearchSort.Relevant;
+            var ordered = sort == SearchSort.Newest
+                ? ranked.OrderByDescending(x => x.Project.CreatedAt).ThenByDescending(x => x.Project.Id)
+                : ranked.OrderByDescending(x => x.Rank).ThenByDescending(x => x.Project.CreatedAt).ThenByDescending(x => x.Project.Id);
+
+            var pageIds = await ordered
+                .Skip((query.Page - 1) * query.PageSize)
+                .Take(query.PageSize)
+                .Select(x => x.Project.Id)
+                .ToListAsync(cancellationToken);
+
+            var summaries = await db.Projects
+                .Where(p => pageIds.Contains(p.Id))
+                .ToSummaries(db, userId)
+                .ToDictionaryAsync(p => p.Id, cancellationToken);
+
+            var items = pageIds.Where(summaries.ContainsKey).Select(id => summaries[id]).ToList();
+            return new PagedResponse<ProjectSummaryResponse>(items, query.Page, query.PageSize, total);
+        }
+
         return await projects
-            .OrderByDescending(p => p.CreatedAt)
+            .OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id)
             .ToSummaries(db, userId)
             .ToPagedAsync(query.Page, query.PageSize, cancellationToken);
+    }
+
+    private static List<Guid> CollectIds(Guid? single, Guid[]? many)
+    {
+        var ids = new List<Guid>();
+        if (single is { } s)
+            ids.Add(s);
+        if (many is not null)
+            ids.AddRange(many);
+        return ids.Distinct().ToList();
     }
 }

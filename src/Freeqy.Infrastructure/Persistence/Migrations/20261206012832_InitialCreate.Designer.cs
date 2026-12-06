@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Freeqy.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20261202205333_InitialCreate")]
+    [Migration("20261206012832_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
@@ -701,7 +701,7 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("OwnerUserId");
 
-                    b.HasIndex("Visibility", "Status");
+                    b.HasIndex("Visibility", "Status", "CreatedAt");
 
                     b.ToTable("Projects", null, t =>
                         {
@@ -835,6 +835,8 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                     b.HasIndex("NormalizedName")
                         .IsUnique()
                         .HasFilter("[DeletedAt] IS NULL");
+
+                    b.HasIndex("Visibility", "CreatedAt");
 
                     b.ToTable("Teams", (string)null);
                 });
@@ -1183,6 +1185,10 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                         .HasFilter("[NormalizedUserName] IS NOT NULL");
 
                     b.HasIndex("TrackId");
+
+                    b.HasIndex("University");
+
+                    b.HasIndex("EmailConfirmed", "BlockedAt", "Availability");
 
                     b.ToTable("Users", (string)null);
                 });

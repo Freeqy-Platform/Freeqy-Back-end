@@ -20,6 +20,7 @@ internal sealed class TeamConfiguration : IEntityTypeConfiguration<Team>
 
         // Names are unique among live teams; a deleted team frees its name
         builder.HasIndex(t => t.NormalizedName).IsUnique().HasFilter("[DeletedAt] IS NULL");
+        builder.HasIndex(t => new { t.Visibility, t.CreatedAt });
         builder.HasQueryFilter(t => t.DeletedAt == null);
 
         builder.HasMany(t => t.Members).WithOne().HasForeignKey(m => m.TeamId).OnDelete(DeleteBehavior.Cascade);

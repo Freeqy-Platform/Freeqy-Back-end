@@ -18,10 +18,13 @@ services:
         condition: service_healthy
 
   db:
-    image: mcr.microsoft.com/azure-sql-edge
+    build:
+      context: ./docker/mssql-fts
+      dockerfile: Dockerfile
     container_name: freeqy-db
     environment:
-      - ACCEPT_EULA=1
+      - ACCEPT_EULA=Y
+      - MSSQL_PID=Developer
       - MSSQL_SA_PASSWORD=${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}
     ports:
       # Bound to localhost only so the database is never exposed on the network
@@ -29,7 +32,7 @@ services:
     volumes:
       - sql-data:/var/opt/mssql
     healthcheck:
-      test: ["CMD-SHELL", "pgrep sqlservr > /dev/null || exit 1"]
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/1433' || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 10
