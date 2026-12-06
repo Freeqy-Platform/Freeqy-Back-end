@@ -29,6 +29,8 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         // A deactivated track stays on profiles; tracks are never deleted, but don't let a delete wipe users
         builder.HasOne<Track>().WithMany().HasForeignKey(u => u.TrackId).OnDelete(DeleteBehavior.SetNull);
         builder.HasIndex(u => u.TrackId);
+        builder.HasIndex(u => u.University);
+        builder.HasIndex(u => new { u.EmailConfirmed, u.BlockedAt, u.Availability });
 
         builder.HasMany(u => u.RefreshTokens).WithOne().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
         builder.HasMany(u => u.Skills).WithOne().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);

@@ -1,10 +1,16 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Text.RegularExpressions;
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Images;
 using Freeqy.Application.Abstractions.Storage;
 using Freeqy.Infrastructure.Email;
+using Freeqy.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Testcontainers.MsSql;
@@ -17,25 +23,108 @@ namespace Freeqy.Api.IntegrationTests.Infrastructure;
 /// </summary>
 public sealed class FreeqyApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    private readonly MsSqlContainer _database = new MsSqlBuilder()
-        .WithImage("mcr.microsoft.com/mssql/server:2022-latest")
-        .Build();
+    private const string FullTextImageTag = "freeqy-mssql-fts:2022";
+
+    private MsSqlContainer? _database;
 
     public CapturingEmailSender Emails { get; } = new();
 
-    public async Task InitializeAsync() => await _database.StartAsync();
+    public async Task InitializeAsync()
+    {
+        // Reuse the pre-built image if present (BuildKit cache from `docker build` / previous runs);
+        // otherwise build it once from docker/mssql-fts/Dockerfile so `dotnet test` works out of the box.
+        if (await HasLocalImageAsync(FullTextImageTag))
+        {
+            _database = new MsSqlBuilder(FullTextImageTag).Build();
+        }
+        else
+        {
+            var image = new ImageFromDockerfileBuilder()
+                .WithDockerfileDirectory(CommonDirectoryPath.GetSolutionDirectory(), "docker/mssql-fts")
+                .WithDockerfile("Dockerfile")
+                .WithName(FullTextImageTag)
+                .WithDeleteIfExists(false)
+                .WithCleanUp(false)
+                .Build();
+            await image.CreateAsync();
+            _database = new MsSqlBuilder(image).Build();
+        }
+
+        await _database.StartAsync();
+    }
+
+    private static async Task<bool> HasLocalImageAsync(string tag)
+    {
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo("docker", $"image inspect {tag}")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            if (process is null)
+                return false;
+
+            await process.WaitForExitAsync();
+            return process.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     public new async Task DisposeAsync()
     {
         await base.DisposeAsync();
-        await _database.DisposeAsync();
+        if (_database is not null)
+            await _database.DisposeAsync();
+    }
+
+    /// <summary>
+    /// Waits until SQL Server's background Full-Text crawl finishes indexing recent writes on Projects, Teams and Openings.
+    /// </summary>
+    public async Task WaitForFullTextAsync(TimeSpan? timeout = null)
+    {
+        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(15));
+        await using var scope = Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+        while (DateTime.UtcNow < deadline)
+        {
+            var pending = await db.Database
+                .SqlQueryRaw<int>(
+                    """
+                    SELECT CAST(
+                        ISNULL(CAST(OBJECTPROPERTYEX(OBJECT_ID(N'dbo.Projects'), 'TableFulltextPendingChanges') AS int), 0) +
+                        ISNULL(CAST(OBJECTPROPERTYEX(OBJECT_ID(N'dbo.Teams'), 'TableFulltextPendingChanges') AS int), 0) +
+                        ISNULL(CAST(OBJECTPROPERTYEX(OBJECT_ID(N'dbo.Openings'), 'TableFulltextPendingChanges') AS int), 0) +
+                        CASE WHEN ISNULL(CAST(OBJECTPROPERTYEX(OBJECT_ID(N'dbo.Projects'), 'TableFulltextPopulateStatus') AS int), 0) IN (1, 2, 3, 4) THEN 1 ELSE 0 END +
+                        CASE WHEN ISNULL(CAST(OBJECTPROPERTYEX(OBJECT_ID(N'dbo.Teams'), 'TableFulltextPopulateStatus') AS int), 0) IN (1, 2, 3, 4) THEN 1 ELSE 0 END +
+                        CASE WHEN ISNULL(CAST(OBJECTPROPERTYEX(OBJECT_ID(N'dbo.Openings'), 'TableFulltextPopulateStatus') AS int), 0) IN (1, 2, 3, 4) THEN 1 ELSE 0 END
+                    AS int) AS [Value]
+                    """)
+                .SingleAsync();
+
+            if (pending == 0)
+                return;
+
+            await Task.Delay(100);
+        }
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
 
-        builder.UseSetting("ConnectionStrings:Database", _database.GetConnectionString());
+        var connectionString = new SqlConnectionStringBuilder(_database!.GetConnectionString())
+        {
+            InitialCatalog = "FreeqyTest"
+        }.ConnectionString;
+
+        builder.UseSetting("ConnectionStrings:Database", connectionString);
         builder.UseSetting("Database:MigrateOnStartup", "true");
         builder.UseSetting("Jwt:Key", "integration-tests-signing-key-0123456789abcdef");
         builder.UseSetting("App:FrontendUrl", "http://frontend.test");

@@ -55,6 +55,7 @@ public static class DependencyInjection
             .AddInterceptors(sp.GetRequiredService<AuditingInterceptor>(), sp.GetRequiredService<DomainEventsInterceptor>()));
 
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<ApplicationDbContext>());
+        services.AddScoped<IFullTextSearch, SqlServerFullTextSearch>();
     }
 
     private static void AddIdentityAndAuthentication(this IServiceCollection services, IConfiguration configuration)

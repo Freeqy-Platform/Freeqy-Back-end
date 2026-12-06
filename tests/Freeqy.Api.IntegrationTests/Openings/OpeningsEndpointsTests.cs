@@ -229,16 +229,18 @@ public sealed class OpeningsEndpointsTests(FreeqyApiFactory factory)
     // ---------- Errors ----------
 
     [Fact]
-    public async Task Anonymous_callers_get_401()
+    public async Task Anonymous_callers_get_401_on_protected_routes_and_can_browse_public_openings()
     {
         var anonymous = factory.CreateClient();
 
-        (await anonymous.GetAsync("/api/v1/openings")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await anonymous.GetAsync($"/api/v1/openings/{Guid.NewGuid()}")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await anonymous.GetAsync("/api/v1/openings")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await anonymous.GetAsync($"/api/v1/openings/{Guid.NewGuid()}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await anonymous.PostJsonAsync($"/api/v1/projects/{Guid.NewGuid()}/openings", OpeningsScenario.Body([Guid.NewGuid()])))
             .StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         (await anonymous.PostJsonAsync($"/api/v1/openings/{Guid.NewGuid()}/requests", new { })).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await anonymous.GetAsync($"/api/v1/openings/{Guid.NewGuid()}/requests")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         (await anonymous.GetAsync("/api/v1/openings/requests/mine")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await anonymous.PostAsync($"/api/v1/openings/{Guid.NewGuid()}/close", null)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     [Fact]

@@ -1,16 +1,33 @@
 # Handoff: Phase 2 in progress
 
-> Last updated 2026-12-02 (Phase 2.1 Openings and Join Requests). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
+> Last updated 2026-12-06 (Phase 2.2 Discovery and Matching). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
 
 ## Where things stand
 
-- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications) PR #39 (Meetings) and PR #40 (Phase 1 cleanup). Phase 2.1 (Openings and Join Requests) is in its own PR. Keep working on the same branch and open a new PR per change.
+- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications), PR #39 (Meetings), PR #40 (Phase 1 cleanup) and PR #41 (Phase 2.1 Openings and Join Requests). Phase 2.2 (Discovery and Matching) is in its own PR. Keep working on the same branch and open a new PR per change.
 - **Phase 0 (hardening the legacy API): done.** Commits `433f6d9` and `aa8e261`.
 - **Phase 1 (Clean Architecture): done.** Every module is ported and merged (Meetings, the last one, in PR #39). The cleanup removed the legacy project.
   - New solution under `src/` (Domain, Application, Infrastructure, Api) and `tests/` (Architecture, Application.UnitTests, Api.IntegrationTests), on .NET 10.
   - The legacy `Freeqy-APIs/` and `Freeqy-APIs.Tests/` projects (net9) are deleted. The solution is now `Freeqy.sln` (only `src/` and `tests/`). The Dockerfile is `src/Freeqy.Api/Dockerfile` (build context: repo root); `compose.yaml` stays at the root so it keeps reading `.env`, and now runs the new API. CI uses only the .NET 10 SDK and also builds the Docker image.
-- **Phase 2.1 (Openings and Join Requests): built**, see below. Next is 2.2 (Discovery and Matching).
-- All tests pass: 5 architecture, 124 unit, 99 integration (Testcontainers SQL Server, needs Docker running).
+- **Phase 2.1 (Openings and Join Requests): done** (merged in PR #41).
+- **Phase 2.2 (Discovery and Matching): built**, see below. Next is 2.3 (Tasks and Kanban).
+- All tests pass: 5 architecture, 139 unit, 105 integration (Testcontainers SQL Server 2022 + Full-Text Search, needs Docker running).
+
+### Discovery and Matching (what was built, Phase 2.2)
+
+- Full-Text Search: `docker/mssql-fts/Dockerfile` builds `mcr.microsoft.com/mssql/server:2022-latest` with `mssql-server-fts`. Used by `compose.yaml`, CI (`.github/workflows/ci.yml`), and `FreeqyApiFactory` (reuses `freeqy-mssql-fts:2022` when cached locally, or builds it automatically via Testcontainers; connects to `FreeqyTest` database because SQL Server forbids FTS in `master`). `FullTextSearchMigrationExtensions` creates catalog `FreeqyCatalog` and Full-Text indexes (`LANGUAGE 0`, `STOPLIST = OFF`, `CHANGE_TRACKING = AUTO`) on `Projects(Name, Description)`, `Teams(Name, Description)`, and `Openings(Title, Description)` using `suppressTransaction: true`. New B-tree indexes on `Users(University)`, `Users(EmailConfirmed, BlockedAt, Availability)`, `Teams(Visibility, CreatedAt)`, and `Projects(Visibility, Status, CreatedAt)`.
+- `IFullTextSearch` (Application) → `SqlServerFullTextSearch` (Infrastructure): `FullTextQuery` tokenizes English/Arabic text into safe quoted prefix terms (`"word1*" AND "word2*"`, capped at 10 tokens, punctuation/operators stripped) and runs `CONTAINSTABLE` with a 3× boost on title/name over description, plus taking-requests openings for project/team searches and host name/description for opening searches. A guarded crawl-lag fallback (only active while `TableFulltextPendingChanges > 0` or actively populating, for rows written in the last 10s) keeps newly created rows immediately searchable.
+- Expanded search (`SearchSort`: `Newest` / `Relevant`, defaulting to `Relevant` when `search` is set and `Newest` otherwise):
+  - `GET /api/v1/projects` (`[AllowAnonymous]`): FTS `search`, `status`, `categoryId`, `technologyId`/`technologyIds`, `skillIds` (from taking-requests openings, non-archived), `university` (owner or any member, including owning team's Owner/Admins), `hasOpenings`, `teamId`, `ownerUserId`, `mine`, `sort`. Private projects never appear to outsiders.
+  - `GET /api/v1/teams` (`[AllowAnonymous]`): FTS `search`, `skillIds`, `university`, `hasOpenings`, `mine`, `sort`. Private teams stay hidden unless `mine=true`.
+  - `GET /api/v1/openings`, `GET /api/v1/openings/{id}`, `GET /api/v1/projects/{id}/openings`, `GET /api/v1/teams/{id}/openings`: now `[AllowAnonymous]` for public hosts (private hosts still return 404; `myRequest`/`pendingRequestCount` null and `canManage` false when anonymous). `GET /api/v1/openings` adds FTS `search`, `skillIds`, `categoryId`, `university`, `sort`.
+  - `GET /api/v1/users` (`[Authorize]`): excludes `NotLookingForProjects` by default unless `availability` is passed explicitly; adds `skillIds` (approved skills only) and `faculty`.
+- `DiscoveryController` (`[Authorize]`):
+  - `GET /api/v1/discovery/projects`: recommended public `Planning`/`Active` projects matching the caller's approved skills (`categoryId`, `technologyId`, `sameUniversity`, paginated). Excludes projects the caller is already in (or manages via team), has a pending join request on, or has a pending invitation to. Empty when caller has no approved skills.
+  - `GET /api/v1/discovery/openings`: recommended taking-requests openings across public projects and teams (`hostType`, `categoryId`, `sameUniversity`, paginated).
+  - `GET /api/v1/openings/{openingId}/suggested-members`, `GET /api/v1/projects/{projectId}/suggested-members`, `GET /api/v1/teams/{teamId}/suggested-members`: managers only (private outsiders → 404, non-managers → 403). Matches approved candidate skills against the opening (or all taking-requests openings of the project/team). Excludes current members (incl. owning team Owner/Admins), users with a pending join request or pending invitation on the host, blocked/unconfirmed users, and `NotLookingForProjects`. Optional filters: `sameUniversity`, `sameFaculty`, `university`, `faculty`, `availability`. Never exposes email or phone.
+- Scoring (`MatchingScore`): `matched * 20 + (matched * 30) / required` (for projects: best opening score + `+5` per extra matched skill across other openings, capped at 5), plus `+15` for same university, `+10` for same faculty (only when university also matches), and `+10` for `Available` candidates over `Busy`. Sorted by score descending, then matched count, then newest.
+- Known gaps: no track matching yet (projects/openings don't carry a track); no AI/semantic ranking (intentional for 2.2).
 
 ### Openings and Join Requests (what was built, Phase 2.1)
 
@@ -103,6 +120,16 @@
 - Domain events `TeamInvitationCreated` and `TeamMemberJoined` feed the Notifications module.
 - Deleting a team soft-deletes it and hard-deletes its members and invitations. It is refused (409 `Team.HasProjects`) while the team owns live projects.
 - Not built: team avatar/banner (can reuse `IFileStorage`). Join requests are in the Openings module (2.1).
+
+## Decisions for Discovery and Matching (Phase 2.2, answered 2026-12-06)
+
+1. Full-Text Search now: use SQL Server Full-Text Search (`mssql-server-fts`) from the start with a custom SQL Server 2022 FTS Docker image (used by `compose.yaml` and Testcontainers), neutral language (`LANGUAGE 0`) + `STOPLIST = OFF` so both English and Arabic (and short tech terms like Go/C/R) work cleanly.
+2. Search endpoints and filters: expand `GET /api/v1/projects`, `GET /api/v1/teams`, and `GET /api/v1/openings` with Full-Text search (covering names/titles, descriptions, and taking-requests openings), `skillIds`, `university` (matches owner or any member, including owning team's Owner/Admins on team projects), `hasOpenings`, `technologyIds`, `categoryId`, and an optional `sort` parameter (`Newest` / `Relevant`; defaults to `Relevant` when `search` is set, otherwise `Newest`).
+3. Recommendations: new `DiscoveryController` with endpoints for recommended projects (`GET /api/v1/discovery/projects`) and recommended openings (`GET /api/v1/discovery/openings`, covering projects and teams). Score uses matching approved user skills against taking-requests `OpeningSkills` (count + coverage ratio) plus bonuses for same university and same faculty. Excludes private hosts, Archived/Completed projects, hosts the caller is already a member of, and openings/projects with a pending join request or pending project invitation. Returns an empty list if the user has no matching approved skills.
+4. Suggested members: `GET /api/v1/openings/{openingId}/suggested-members`, `GET /api/v1/projects/{projectId}/suggested-members`, and `GET /api/v1/teams/{teamId}/suggested-members`. Managers only (private outsiders get 404, non-managers get 403). Uses skills from taking-requests openings only. Excludes existing members (including owning team's Owner/Admins), users with a pending join request or pending invitation on the host, blocked/unconfirmed users, and `NotLookingForProjects`. Gives `Available` priority over `Busy`. Optional `sameUniversity`, `sameFaculty`, `university`, `faculty`, and `availability` filters, plus university/faculty score bonuses. Never exposes email or phone.
+5. Availability in user search (`GET /api/v1/users`): excludes `NotLookingForProjects` by default unless `availability` is explicitly requested.
+6. Auth: public discovery (`GET /projects`, `GET /teams`, `GET /openings`, `GET /openings/{id}`, `GET /projects/{id}/openings`, `GET /teams/{id}/openings`) is `[AllowAnonymous]` (private hosts stay hidden / 404); personalized recommendations, suggested members, and `GET /users` stay `[Authorize]`.
+7. Ordering and pagination: recommendations and suggested members sort by score descending then newest, using standard `PagedResponse<T>` (`Page`, `PageSize` default 20, max 100).
 
 ## Decisions for Openings and Join Requests (Phase 2.1, answered 2026-12-02)
 
@@ -199,13 +226,13 @@ Team roles (from the roadmap): `Owner`, `Admin`, `Member`.
 ## Phase 2 order
 
 1. ~~2.1 Openings and Join Requests~~
-2. 2.2 Discovery and Matching
+2. ~~2.2 Discovery and Matching~~
 3. 2.3 Tasks and Kanban
 4. 2.4 Milestones, graduation projects, Supervisor
 5. 2.5 Resources and Files
 6. 2.6 Activity Log
 
-**Next:** 2.2 Discovery and Matching. Ask the owner the open questions for it first.
+**Next:** 2.3 Tasks and Kanban. Ask the owner the open questions for it first.
 
 
 ## Conventions in the new code
@@ -223,6 +250,7 @@ Team roles (from the roadmap): `Owner`, `Admin`, `Member`.
 - Regenerate the migration:
   `rm -rf src/Freeqy.Infrastructure/Persistence/Migrations` then
   `ConnectionStrings__Database="Server=localhost;Database=Freeqy;Trusted_Connection=True;TrustServerCertificate=True" dotnet ef migrations add InitialCreate -p src/Freeqy.Infrastructure -s src/Freeqy.Api -o Persistence/Migrations`
+  then re-add `migrationBuilder.AddFullTextSearch();` at the end of `Up` and `migrationBuilder.DropFullTextSearch();` at the start of `Down` (from `FullTextSearchMigrationExtensions`).
 - The Bash tool's heredocs break on some content; write files with the Write tool.
 
 ## Things the owner should know

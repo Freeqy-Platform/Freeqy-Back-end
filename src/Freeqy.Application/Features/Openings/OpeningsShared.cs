@@ -113,14 +113,14 @@ internal sealed record OpeningHost(OpeningScope Scope, ProjectAccess? Project, T
     /// People who can see the host pass (managing is checked by the opening, which returns 403). Outsiders of a
     /// private project/team get <paramref name="notFound"/>, so it never reveals that it exists.
     /// </summary>
-    public Error? Guard(Guid userId, Error notFound) => Scope.IsVisibleTo(userId) ? null : notFound;
+    public Error? Guard(Guid? userId, Error notFound) => Scope.IsVisibleTo(userId) ? null : notFound;
 }
 
 internal static class OpeningQueries
 {
-    public static async Task<OpeningHost?> LoadProjectHostAsync(this IApplicationDbContext db, Guid projectId, Guid userId, CancellationToken cancellationToken)
+    public static async Task<OpeningHost?> LoadProjectHostAsync(this IApplicationDbContext db, Guid projectId, Guid? userId, CancellationToken cancellationToken)
     {
-        var access = await db.LoadProjectAsync(projectId, userId, cancellationToken);
+        var access = await db.LoadProjectAsync(projectId, userId ?? Guid.Empty, cancellationToken);
         return access is null ? null : new OpeningHost(OpeningScope.ForProject(access.Project, access.Team), access, null);
     }
 
@@ -132,14 +132,14 @@ internal static class OpeningQueries
 
     /// <summary>The host of <paramref name="projectId"/> or <paramref name="teamId"/> with the error for a missing one.</summary>
     public static async Task<(OpeningHost? Host, Error NotFound)> LoadHostAsync(
-        this IApplicationDbContext db, Guid? projectId, Guid? teamId, Guid userId, CancellationToken cancellationToken) =>
+        this IApplicationDbContext db, Guid? projectId, Guid? teamId, Guid? userId, CancellationToken cancellationToken) =>
         projectId is { } id
             ? (await db.LoadProjectHostAsync(id, userId, cancellationToken), ProjectErrors.NotFound)
             : (await db.LoadTeamHostAsync(teamId!.Value, cancellationToken), TeamErrors.NotFound);
 
     /// <summary>An opening with its skills and requests, plus its live host. Null (not found) when either is missing.</summary>
     public static async Task<(Opening Opening, OpeningHost Host)?> LoadOpeningAsync(
-        this IApplicationDbContext db, Guid openingId, Guid userId, CancellationToken cancellationToken)
+        this IApplicationDbContext db, Guid openingId, Guid? userId, CancellationToken cancellationToken)
     {
         var opening = await db.Openings
             .Include(o => o.Skills)
@@ -187,10 +187,9 @@ internal static class OpeningQueries
     public static IQueryable<Opening> TakingRequests(this IQueryable<Opening> openings, DateTime now) =>
         openings.Where(o => o.Status == OpeningStatus.Open && (o.ClosesAt == null || o.ClosesAt > now));
 
-    /// <summary>Newest first.</summary>
-    public static IQueryable<OpeningSummaryResponse> ToSummaries(this IQueryable<Opening> openings, IApplicationDbContext db, Guid userId) =>
+    /// <summary>Projects openings without changing their order.</summary>
+    public static IQueryable<OpeningSummaryResponse> ProjectToSummaries(this IQueryable<Opening> openings, IApplicationDbContext db, Guid? userId) =>
         from o in openings
-        orderby o.CreatedAt descending, o.Id descending
         select new OpeningSummaryResponse(
             o.Id,
             o.ProjectId,
@@ -208,14 +207,23 @@ internal static class OpeningQueries
              orderby s.Name
              select new CatalogRefResponse(s.Id, s.Name)).ToList(),
             o.CreatedAt,
-            o.Requests
-                .Where(r => r.ApplicantId == userId)
-                .OrderByDescending(r => r.CreatedAt)
-                .Select(r => new MyJoinRequestResponse(r.Id, r.Status))
-                .FirstOrDefault());
+            userId == null
+                ? null
+                : o.Requests
+                    .Where(r => r.ApplicantId == userId)
+                    .OrderByDescending(r => r.CreatedAt)
+                    .Select(r => new MyJoinRequestResponse(r.Id, r.Status))
+                    .FirstOrDefault());
+
+    /// <summary>Newest first.</summary>
+    public static IQueryable<OpeningSummaryResponse> ToSummaries(this IQueryable<Opening> openings, IApplicationDbContext db, Guid? userId) =>
+        openings
+            .OrderByDescending(o => o.CreatedAt)
+            .ThenByDescending(o => o.Id)
+            .ProjectToSummaries(db, userId);
 
     public static async Task<OpeningDetailsResponse> ToDetailsAsync(
-        this IApplicationDbContext db, Opening opening, OpeningHost host, Guid userId, DateTime now, CancellationToken cancellationToken)
+        this IApplicationDbContext db, Opening opening, OpeningHost host, Guid? userId, DateTime now, CancellationToken cancellationToken)
     {
         var hostName = host.Project?.Project.Name ?? host.Team!.Name;
 
@@ -231,8 +239,8 @@ internal static class OpeningQueries
             .Select(u => new OpeningUserResponse(u.Id, u.UserName!, u.FirstName, u.LastName, u.PhotoUrl))
             .FirstAsync(cancellationToken);
 
-        var canManage = host.Scope.CanManage(userId);
-        var mine = opening.Requests.Where(r => r.ApplicantId == userId).MaxBy(r => r.CreatedAt);
+        var canManage = userId is { } uid && host.Scope.CanManage(uid);
+        var mine = userId is { } applicantId ? opening.Requests.Where(r => r.ApplicantId == applicantId).MaxBy(r => r.CreatedAt) : null;
 
         return new OpeningDetailsResponse(
             opening.Id,

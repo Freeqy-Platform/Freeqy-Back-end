@@ -22,6 +22,7 @@ public sealed class OpeningsController(ISender sender) : ApiController
 
     /// <summary>By default the openings taking requests; includeClosed=true adds filled, closed and expired ones.</summary>
     [HttpGet("projects/{projectId:guid}/openings")]
+    [AllowAnonymous]
     [ProducesResponseType<PagedResponse<OpeningSummaryResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> ProjectOpenings(Guid projectId, [FromQuery] HostListRequest request, CancellationToken cancellationToken) =>
         Match(await sender.Send(request.ToQuery(projectId, null), cancellationToken), Ok);
@@ -32,6 +33,7 @@ public sealed class OpeningsController(ISender sender) : ApiController
         Created(await sender.Send(request.ToCreate(projectId, null), cancellationToken));
 
     [HttpGet("teams/{teamId:guid}/openings")]
+    [AllowAnonymous]
     [ProducesResponseType<PagedResponse<OpeningSummaryResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> TeamOpenings(Guid teamId, [FromQuery] HostListRequest request, CancellationToken cancellationToken) =>
         Match(await sender.Send(request.ToQuery(null, teamId), cancellationToken), Ok);
@@ -43,13 +45,15 @@ public sealed class OpeningsController(ISender sender) : ApiController
 
     // ---------- Openings ----------
 
-    /// <summary>Openings taking requests across public projects and teams. Filters: search (title), skillId, hostType.</summary>
+    /// <summary>Openings taking requests across public projects and teams. Filters: search, skillIds, hostType, categoryId, university, sort.</summary>
     [HttpGet("openings")]
+    [AllowAnonymous]
     [ProducesResponseType<PagedResponse<OpeningSummaryResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Browse([FromQuery] BrowseOpeningsQuery query, CancellationToken cancellationToken) =>
         Match(await sender.Send(query, cancellationToken), Ok);
 
     [HttpGet("openings/{openingId:guid}")]
+    [AllowAnonymous]
     [ProducesResponseType<OpeningDetailsResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(Guid openingId, CancellationToken cancellationToken) =>
         Match(await sender.Send(new GetOpeningQuery(openingId), cancellationToken), Ok);

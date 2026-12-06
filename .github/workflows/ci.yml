@@ -13,6 +13,8 @@ jobs:
           dotnet-version: 10.0.x
       - run: dotnet restore Freeqy.sln
       - run: dotnet build Freeqy.sln -c Release --no-restore
+      - name: Build SQL Server Full-Text test image
+        run: docker build -t freeqy-mssql-fts:2022 docker/mssql-fts
       - run: dotnet test Freeqy.sln -c Release --no-build
       - name: Docker image builds
         run: docker build -f src/Freeqy.Api/Dockerfile .
