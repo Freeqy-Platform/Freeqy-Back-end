@@ -53,6 +53,26 @@ internal sealed class AuditingInterceptor(TimeProvider timeProvider) : SaveChang
 /// </summary>
 internal sealed class DomainEventsInterceptor(IPublisher publisher) : SaveChangesInterceptor
 {
+    // Events of hard-deleted entities: they are detached once saved, so they are taken before saving
+    private List<IDomainEvent> _ofDeleted = [];
+
+    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+        DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        if (eventData.Context is not null)
+        {
+            var deleted = eventData.Context.ChangeTracker.Entries<IHasDomainEvents>()
+                .Where(e => e.State == EntityState.Deleted && e.Entity.DomainEvents.Count > 0)
+                .Select(e => e.Entity)
+                .ToList();
+
+            _ofDeleted.AddRange(deleted.SelectMany(e => e.DomainEvents));
+            deleted.ForEach(e => e.ClearDomainEvents());
+        }
+
+        return base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+
     public override async ValueTask<int> SavedChangesAsync(
         SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
     {
@@ -63,7 +83,8 @@ internal sealed class DomainEventsInterceptor(IPublisher publisher) : SaveChange
                 .Where(e => e.DomainEvents.Count > 0)
                 .ToList();
 
-            var events = sources.SelectMany(e => e.DomainEvents).ToList();
+            List<IDomainEvent> events = [.. _ofDeleted, .. sources.SelectMany(e => e.DomainEvents)];
+            _ofDeleted = [];
             sources.ForEach(e => e.ClearDomainEvents());
 
             foreach (var domainEvent in events)
@@ -71,5 +92,12 @@ internal sealed class DomainEventsInterceptor(IPublisher publisher) : SaveChange
         }
 
         return await base.SavedChangesAsync(eventData, result, cancellationToken);
+    }
+
+    // The deletion didn't happen, so its events must not go out
+    public override Task SaveChangesFailedAsync(DbContextErrorEventData eventData, CancellationToken cancellationToken = default)
+    {
+        _ofDeleted = [];
+        return base.SaveChangesFailedAsync(eventData, cancellationToken);
     }
 }

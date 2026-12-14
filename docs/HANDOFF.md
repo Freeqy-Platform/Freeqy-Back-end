@@ -1,17 +1,37 @@
 # Handoff: Phase 2 in progress
 
-> Last updated 2026-12-06 (Phase 2.2 Discovery and Matching). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
+> Last updated 2026-12-14 (Phase 2.3 Tasks and Kanban). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
 
 ## Where things stand
 
-- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications), PR #39 (Meetings), PR #40 (Phase 1 cleanup) and PR #41 (Phase 2.1 Openings and Join Requests). Phase 2.2 (Discovery and Matching) is in its own PR. Keep working on the same branch and open a new PR per change.
+- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications), PR #39 (Meetings), PR #40 (Phase 1 cleanup), PR #41 (Phase 2.1 Openings and Join Requests) and PR #42 (Phase 2.2 Discovery and Matching). Phase 2.3 (Tasks and Kanban) is in its own PR. Keep working on the same branch and open a new PR per change.
 - **Phase 0 (hardening the legacy API): done.** Commits `433f6d9` and `aa8e261`.
 - **Phase 1 (Clean Architecture): done.** Every module is ported and merged (Meetings, the last one, in PR #39). The cleanup removed the legacy project.
   - New solution under `src/` (Domain, Application, Infrastructure, Api) and `tests/` (Architecture, Application.UnitTests, Api.IntegrationTests), on .NET 10.
   - The legacy `Freeqy-APIs/` and `Freeqy-APIs.Tests/` projects (net9) are deleted. The solution is now `Freeqy.sln` (only `src/` and `tests/`). The Dockerfile is `src/Freeqy.Api/Dockerfile` (build context: repo root); `compose.yaml` stays at the root so it keeps reading `.env`, and now runs the new API. CI uses only the .NET 10 SDK and also builds the Docker image.
 - **Phase 2.1 (Openings and Join Requests): done** (merged in PR #41).
-- **Phase 2.2 (Discovery and Matching): built**, see below. Next is 2.3 (Tasks and Kanban).
-- All tests pass: 5 architecture, 139 unit, 105 integration (Testcontainers SQL Server 2022 + Full-Text Search, needs Docker running).
+- **Phase 2.2 (Discovery and Matching): done** (merged in PR #42).
+- **Phase 2.3 (Tasks and Kanban): built**, see below. Next is 2.4 (Milestones, graduation projects, Supervisor).
+- All tests pass: 5 architecture, 154 unit, 119 integration (Testcontainers SQL Server 2022 + Full-Text Search, needs Docker running).
+
+### Tasks and Kanban (what was built, Phase 2.3)
+
+- Domain (`Freeqy.Domain.Kanban`; not `Tasks`, to stay clear of `System.Threading.Tasks`): `TaskItem` (soft-deleted, query filter) with `TaskAssignee`, `TaskItemLabel` and `TaskChecklistItem` children; `TaskLabel` (per project, unique `NormalizedName`); `TaskComment` (hard delete). `BoardScope.ForProject` builds members/managers from `Project.ActorFor` (owning team's Owner/Admins count as Owners) and `IsReadOnly` for `Archived`/`Completed`. Enums `TaskItemStatus` (`Todo`/`InProgress`/`Review`/`Done`) and `TaskPriority` (`Low`/`Medium`/`High`/`Urgent`).
+- Ordering: `Position` is a 0-based, contiguous index inside each column. Create appends to the column; `Move` inserts at the requested index (clamped to the end) and renumbers the source and target columns. Moving to Done sets `CompletedAt`; moving out clears it.
+- `TasksController` at `/api/v1` (`[Authorize]`, members only; public outsiders 403, private outsiders 404):
+  - `GET projects/{projectId}/board?assigneeId=&labelId=`: labels plus the four columns in board order (Done: first 100, with `TotalCount`), `IsReadOnly`, `CanManage`.
+  - `GET projects/{projectId}/tasks?status=&assigneeId=&labelId=&search=` (paged), `GET tasks/mine?includeDone=` (assigned to the caller, soonest due first).
+  - `POST projects/{projectId}/tasks` (status defaults to Todo, priority to Medium), `GET/PUT/DELETE tasks/{taskId}`, `POST tasks/{taskId}/move` (`status`, `position`), `PUT tasks/{taskId}/assignees`, `PUT tasks/{taskId}/labels`.
+  - Checklist: `POST tasks/{taskId}/checklist`, `PUT/DELETE tasks/{taskId}/checklist/{itemId}`.
+  - Comments: `GET/POST tasks/{taskId}/comments`, `PUT/DELETE tasks/{taskId}/comments/{commentId}`.
+  - Labels: `GET/POST projects/{projectId}/labels`, `PUT/DELETE projects/{projectId}/labels/{labelId}` (deleting cascades the links off tasks).
+- Limits: 500 open tasks per project (also checked when a Done task is reopened), 5 assignees, 10 labels per task, 30 labels per project, 50 checklist items, title 200, description 5000, comment 2000, checklist text 300.
+- Mentions: `@username` (letters, digits, `.`, `_`, `-`; not inside emails) resolved against project members by `UserName`. Editing a comment notifies only newly mentioned members.
+- Notifications (all can be turned off): `TaskAssigned` (users added to assignees), `TaskCommented` (assignees, except the mentioned ones), `TaskMentioned`, `TaskDueSoon` (assignees, once, `Tasks:ReminderHoursBefore` = 24h before `DueDate`, sent by `TaskReminderJob` every `Tasks:ReminderIntervalMinutes`; changing the due date re-arms it; skipped for Done tasks and Archived/Completed/deleted projects). `Notification` has a new `TaskId`.
+- Realtime: `BoardHub` at `/hubs/board`. Clients call `JoinBoard(projectId)` (members only, else `HubException`) and `LeaveBoard`. Events: `TaskUpserted(card)`, `TaskMoved(projectId, taskId, status, position)`, `TaskDeleted`, `TaskCommentsChanged`, `LabelsChanged`, and `RemovedFromBoard` to a user who left. `BoardRealtimeHandler` pushes after save (best effort).
+- Membership sync (`KanbanMembershipHandler`): `ProjectMemberLeft`, `TeamMemberLeft` and `TeamMemberRoleChanged` unassign people who are no longer project members and take them out of the board group.
+- `DomainEventsInterceptor` now also publishes events of hard-deleted entities (taken in `SavingChanges`, since they are detached after saving; dropped if the save fails). Used by `TaskCommentDeleted`.
+- Known gaps: no Milestone link yet (2.4); no attachments (2.5); no activity entries (2.6); no per-item checklist reordering; board positions can tie under concurrent creates (ties break by `CreatedAt`, and the next move renumbers).
 
 ### Discovery and Matching (what was built, Phase 2.2)
 
@@ -55,7 +75,7 @@
 ### Notifications (what was built)
 
 - Domain (`Freeqy.Domain.Notifications`): `Notification` (recipient, `NotificationType`, actor, linked `TeamId`/`ProjectId`/`ConversationId`/`InvitationId`, title/body written at creation, `Count`, `CreatedAt`, `OccurredAt`, `ReadAt`) and `NotificationPreference` (one row per type the user changed; no row = on). `NotificationTypes.CanBeDisabled` is false for the two invitation types.
-- Sources: `NotificationEventsHandler` handles `TeamInvitationCreated`, `TeamInvitationDeclined`, `TeamMemberJoined`, `TeamMemberLeft` (removals only), `TeamMemberRoleChanged`, `TeamDeleted`, the same six for projects (`ProjectInvitationCreated`, `ProjectInvitationDeclined`, `ProjectMemberJoined`, `ProjectMemberLeft`, `ProjectMemberRoleChanged`, `ProjectDeleted`), `ProjectMovedToTeam`, `MessagePosted` and `ConversationRead` (reading a conversation reads its message notification), plus `JoinRequestCreated` and `JoinRequestRejected` since 2.1 (see Openings). Failures are logged, not thrown.
+- Sources: `NotificationEventsHandler` handles `TeamInvitationCreated`, `TeamInvitationDeclined`, `TeamMemberJoined`, `TeamMemberLeft` (removals only), `TeamMemberRoleChanged`, `TeamDeleted`, the same six for projects (`ProjectInvitationCreated`, `ProjectInvitationDeclined`, `ProjectMemberJoined`, `ProjectMemberLeft`, `ProjectMemberRoleChanged`, `ProjectDeleted`), `ProjectMovedToTeam`, `MessagePosted` and `ConversationRead` (reading a conversation reads its message notification), plus `JoinRequestCreated` and `JoinRequestRejected` since 2.1 (see Openings), and `TaskAssigned`, `TaskCommentPosted`, `TaskCommentEdited` and `TaskDueSoon` since 2.3 (see Tasks and Kanban). Failures are logged, not thrown.
 - Domain event changes: `TeamMemberJoined`/`ProjectMemberJoined` carry `InvitationId` and `InvitedById`; `*MemberLeft` carry `RemovedById` (null when the user left); `TeamMemberRoleChanged` carries `ChangedById`; `TeamDeleted`/`ProjectDeleted` carry `DeletedById` and `MemberIds` (memberships are hard-deleted with them). New: `TeamInvitationDeclined`, `ProjectInvitationDeclined`, `ProjectMemberRoleChanged`.
 - `NotificationDispatcher` (Application) creates, saves and pushes. It never notifies the actor, skips users who turned the type off, and on a failed save removes its unsaved rows from the shared DbContext. `SendForConversationAsync` keeps one unread `NewMessage` notification per recipient and conversation (`Repeat` bumps `Count`, body and `OccurredAt`).
 - `NotificationsController` at `/api/v1/notifications`: `GET` (paginated, `unreadOnly`, latest `OccurredAt` first), `GET unread-count`, `POST {id}/read`, `POST read-all`, `DELETE {id}`, `DELETE` (read ones; `?all=true` for all), `GET/PUT preferences` (PUT takes `{ preferences: [{ type, enabled }] }`, partial). Someone else's notification → 404; turning off an invitation type → 403 `Notification.CannotDisable`, nothing saved.
@@ -120,6 +140,17 @@
 - Domain events `TeamInvitationCreated` and `TeamMemberJoined` feed the Notifications module.
 - Deleting a team soft-deletes it and hard-deletes its members and invitations. It is refused (409 `Team.HasProjects`) while the team owns live projects.
 - Not built: team avatar/banner (can reuse `IFileStorage`). Join requests are in the Openings module (2.1).
+
+## Decisions for Tasks and Kanban (Phase 2.3, answered 2026-12-14)
+
+1. One board per project. Teams have no board of their own; they work through their projects.
+2. Any project member (including the owning team's Owner/Admins) creates, edits and moves tasks. Deleting a task is for its creator or a project manager (Owner/Lead).
+3. Fixed columns: `Todo`, `InProgress`, `Review`, `Done`. Labels (name + color) are per project and managed by project managers.
+4. Realtime: a new hub `/hubs/board` with one group per project (members only). Notifications: assigned to a task, a comment on a task you're assigned to, an @mention in a comment, and a reminder one day before `DueDate` from a background job.
+5. Up to 5 assignees per task, project members only. Leaving or being removed from the project unassigns the user from its tasks. At most 500 open (not `Done`) tasks per project.
+6. `Archived` and `Completed` projects make the board read-only: reads work, every change returns 409.
+7. Comments: text up to 2000 chars; the author edits; the author or a manager deletes. @mentions of project members send a notification. Checklist items: text + done, up to 50 per task, no assignee per item.
+8. Linking a task to a Milestone waits for 2.4 (when `Milestone` exists). Deleting a task is a soft delete (`ISoftDeletable`), for the Activity Log in 2.6.
 
 ## Decisions for Discovery and Matching (Phase 2.2, answered 2026-12-06)
 
@@ -227,12 +258,12 @@ Team roles (from the roadmap): `Owner`, `Admin`, `Member`.
 
 1. ~~2.1 Openings and Join Requests~~
 2. ~~2.2 Discovery and Matching~~
-3. 2.3 Tasks and Kanban
+3. ~~2.3 Tasks and Kanban~~
 4. 2.4 Milestones, graduation projects, Supervisor
 5. 2.5 Resources and Files
 6. 2.6 Activity Log
 
-**Next:** 2.3 Tasks and Kanban. Ask the owner the open questions for it first.
+**Next:** 2.4 Milestones, graduation projects, Supervisor (the Task ↔ Milestone link lands there too). Ask the owner the open questions for it first.
 
 
 ## Conventions in the new code

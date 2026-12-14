@@ -1,5 +1,6 @@
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Domain.Catalog;
+using Freeqy.Domain.Kanban;
 using Freeqy.Domain.Meetings;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Messaging;
@@ -47,6 +48,13 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<Opening> Openings => Set<Opening>();
     public DbSet<OpeningSkill> OpeningSkills => Set<OpeningSkill>();
     public DbSet<JoinRequest> JoinRequests => Set<JoinRequest>();
+
+    public DbSet<TaskItem> TaskItems => Set<TaskItem>();
+    public DbSet<TaskAssignee> TaskAssignees => Set<TaskAssignee>();
+    public DbSet<TaskItemLabel> TaskItemLabels => Set<TaskItemLabel>();
+    public DbSet<TaskChecklistItem> TaskChecklistItems => Set<TaskChecklistItem>();
+    public DbSet<TaskLabel> TaskLabels => Set<TaskLabel>();
+    public DbSet<TaskComment> TaskComments => Set<TaskComment>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

@@ -44,6 +44,7 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapHub<ChatHub>("/hubs/chat");
 app.MapHub<NotificationsHub>("/hubs/notifications");
+app.MapHub<BoardHub>("/hubs/board");
 app.MapHealthChecks("/health").DisableRateLimiting();
 
 app.Run();

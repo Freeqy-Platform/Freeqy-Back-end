@@ -1,6 +1,6 @@
 # Freeqy Back-end Roadmap
 
-> آخر تحديث: 2026-12-06 (المرحلة 2.2). المالك: back-end (مطور واحد). الهدف: تجهيز المنصة للنشر العام، وبعدها التوسع للفريلانس.
+> آخر تحديث: 2026-12-14 (المرحلة 2.3). المالك: back-end (مطور واحد). الهدف: تجهيز المنصة للنشر العام، وبعدها التوسع للفريلانس.
 
 ## الرؤية
 
@@ -123,11 +123,12 @@ tests/
 - [x] "أعضاء مقترحين" للـ Opening والمشروع والـ Team (`/suggested-members` للـ managers بس): score بالتطابق + أولوية `Available` + نفس الجامعة/الكلية، مع استبعاد الأعضاء الحاليين والـ pending requests/invitations والمحظورين و`NotLookingForProjects` (وكمان استبعاد `NotLookingForProjects` افتراضياً في `GET /api/v1/users`)، ومن غير إظهار email أو phone.
 - التفاصيل والقرارات في `docs/HANDOFF.md`.
 
-### 2.3 Tasks و Kanban
+### 2.3 Tasks و Kanban ✅
 
-- `TaskItem`: Title، Description، Assignees، Status (Todo/InProgress/Review/Done)، Priority، DueDate، Labels، Order (للـ drag & drop).
-- `TaskComment`، و Checklist items، وربط Task بـ Milestone.
-- Realtime update للـ board عن طريق SignalR group لكل مشروع.
+- [x] `TaskItem` لكل مشروع: Title، Description، لحد 5 Assignees من أعضاء المشروع، Status ثابت (Todo/InProgress/Review/Done)، Priority، DueDate، Labels خاصة بالمشروع (الـ managers بيديروها)، و Position للـ drag & drop. أي عضو يعمل ويعدّل ويحرّك، والمسح (soft) لصاحب الـ Task أو الـ Owner/Lead. المشروع الـ Archived أو Completed الـ board بتاعه read-only.
+- [x] `TaskComment` مع @mentions، و Checklist items (لحد 50).
+- [x] Realtime للـ board على `/hubs/board` (group لكل مشروع)، و notifications للـ assignment والكومنت والـ mention، وتذكير قبل الـ DueDate بيوم.
+- ربط Task بـ Milestone اتأجل لـ 2.4. التفاصيل والقرارات في `docs/HANDOFF.md`.
 
 ### 2.4 Milestones و مشاريع التخرج
 
