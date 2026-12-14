@@ -281,6 +281,7 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                     OpeningId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     JoinRequestId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     TaskId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    MilestoneId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     Title = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
                     Body = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: false),
                     Count = table.Column<int>(type: "int", nullable: false),
@@ -309,6 +310,7 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                     Description = table.Column<string>(type: "nvarchar(4000)", maxLength: 4000, nullable: true),
                     Visibility = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
                     Status = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
+                    Type = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
                     CategoryId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     StartDate = table.Column<DateOnly>(type: "date", nullable: true),
                     EndDate = table.Column<DateOnly>(type: "date", nullable: true),
@@ -596,6 +598,39 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "Milestones",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ProjectId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Title = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                    Description = table.Column<string>(type: "nvarchar(2000)", maxLength: 2000, nullable: true),
+                    DueDate = table.Column<DateOnly>(type: "date", nullable: true),
+                    Status = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+                    Position = table.Column<int>(type: "int", nullable: false),
+                    SubmittedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    ReviewedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    ReviewedById = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    ReminderSentAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Milestones", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_Milestones_Projects_ProjectId",
+                        column: x => x.ProjectId,
+                        principalTable: "Projects",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_Milestones_Users_ReviewedById",
+                        column: x => x.ReviewedById,
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "Openings",
                 columns: table => new
                 {
@@ -699,6 +734,38 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "ProjectSupervisors",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ProjectId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    UserId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    InvitedById = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    JoinedAt = table.Column<DateTime>(type: "datetime2", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ProjectSupervisors", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_ProjectSupervisors_Projects_ProjectId",
+                        column: x => x.ProjectId,
+                        principalTable: "Projects",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_ProjectSupervisors_Users_InvitedById",
+                        column: x => x.InvitedById,
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_ProjectSupervisors_Users_UserId",
+                        column: x => x.UserId,
+                        principalTable: "Users",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "ProjectTechnologies",
                 columns: table => new
                 {
@@ -722,6 +789,36 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "SupervisorInvitations",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ProjectId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Email = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: false),
+                    NormalizedEmail = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: false),
+                    InvitedById = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Status = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    ExpiresAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    RespondedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_SupervisorInvitations", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_SupervisorInvitations_Projects_ProjectId",
+                        column: x => x.ProjectId,
+                        principalTable: "Projects",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_SupervisorInvitations_Users_InvitedById",
+                        column: x => x.InvitedById,
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "TaskLabels",
                 columns: table => new
                 {
@@ -738,40 +835,6 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                         name: "FK_TaskLabels_Projects_ProjectId",
                         column: x => x.ProjectId,
                         principalTable: "Projects",
-                        principalColumn: "Id");
-                });
-
-            migrationBuilder.CreateTable(
-                name: "Tasks",
-                columns: table => new
-                {
-                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    ProjectId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    CreatedById = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    Title = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
-                    Description = table.Column<string>(type: "nvarchar(max)", maxLength: 5000, nullable: true),
-                    Status = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
-                    Priority = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
-                    DueDate = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    Position = table.Column<int>(type: "int", nullable: false),
-                    CompletedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    ReminderSentAt = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
-                    UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_Tasks", x => x.Id);
-                    table.ForeignKey(
-                        name: "FK_Tasks_Projects_ProjectId",
-                        column: x => x.ProjectId,
-                        principalTable: "Projects",
-                        principalColumn: "Id");
-                    table.ForeignKey(
-                        name: "FK_Tasks_Users_CreatedById",
-                        column: x => x.CreatedById,
-                        principalTable: "Users",
                         principalColumn: "Id");
                 });
 
@@ -880,6 +943,94 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                         principalTable: "Users",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "MilestoneComments",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    MilestoneId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    AuthorId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Content = table.Column<string>(type: "nvarchar(2000)", maxLength: 2000, nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_MilestoneComments", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_MilestoneComments_Milestones_MilestoneId",
+                        column: x => x.MilestoneId,
+                        principalTable: "Milestones",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_MilestoneComments_Users_AuthorId",
+                        column: x => x.AuthorId,
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
+                name: "MilestoneDeliverables",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    MilestoneId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Title = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
+                    Url = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: false),
+                    Position = table.Column<int>(type: "int", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_MilestoneDeliverables", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_MilestoneDeliverables_Milestones_MilestoneId",
+                        column: x => x.MilestoneId,
+                        principalTable: "Milestones",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "Tasks",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ProjectId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    CreatedById = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Title = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                    Description = table.Column<string>(type: "nvarchar(max)", maxLength: 5000, nullable: true),
+                    Status = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
+                    Priority = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
+                    DueDate = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    Position = table.Column<int>(type: "int", nullable: false),
+                    MilestoneId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    CompletedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    ReminderSentAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Tasks", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_Tasks_Milestones_MilestoneId",
+                        column: x => x.MilestoneId,
+                        principalTable: "Milestones",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.SetNull);
+                    table.ForeignKey(
+                        name: "FK_Tasks_Projects_ProjectId",
+                        column: x => x.ProjectId,
+                        principalTable: "Projects",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_Tasks_Users_CreatedById",
+                        column: x => x.CreatedById,
+                        principalTable: "Users",
+                        principalColumn: "Id");
                 });
 
             migrationBuilder.CreateTable(
@@ -1177,6 +1328,37 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 column: "SenderId");
 
             migrationBuilder.CreateIndex(
+                name: "IX_MilestoneComments_AuthorId",
+                table: "MilestoneComments",
+                column: "AuthorId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_MilestoneComments_MilestoneId_CreatedAt",
+                table: "MilestoneComments",
+                columns: new[] { "MilestoneId", "CreatedAt" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_MilestoneDeliverables_MilestoneId_Position",
+                table: "MilestoneDeliverables",
+                columns: new[] { "MilestoneId", "Position" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Milestones_ProjectId_Position",
+                table: "Milestones",
+                columns: new[] { "ProjectId", "Position" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Milestones_ReminderDue",
+                table: "Milestones",
+                column: "DueDate",
+                filter: "[ReminderSentAt] IS NULL AND [Status] <> 'Approved'");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Milestones_ReviewedById",
+                table: "Milestones",
+                column: "ReviewedById");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_NotificationPreferences_UserId_Type",
                 table: "NotificationPreferences",
                 columns: new[] { "UserId", "Type" },
@@ -1281,6 +1463,22 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 columns: new[] { "Visibility", "Status", "CreatedAt" });
 
             migrationBuilder.CreateIndex(
+                name: "IX_ProjectSupervisors_InvitedById",
+                table: "ProjectSupervisors",
+                column: "InvitedById");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ProjectSupervisors_ProjectId_UserId",
+                table: "ProjectSupervisors",
+                columns: new[] { "ProjectId", "UserId" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ProjectSupervisors_UserId",
+                table: "ProjectSupervisors",
+                column: "UserId");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_ProjectTechnologies_TechnologyId",
                 table: "ProjectTechnologies",
                 column: "TechnologyId");
@@ -1311,6 +1509,21 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 name: "IX_Skills_SuggestedById",
                 table: "Skills",
                 column: "SuggestedById");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_SupervisorInvitations_InvitedById",
+                table: "SupervisorInvitations",
+                column: "InvitedById");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_SupervisorInvitations_NormalizedEmail_Status",
+                table: "SupervisorInvitations",
+                columns: new[] { "NormalizedEmail", "Status" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_SupervisorInvitations_ProjectId_Status",
+                table: "SupervisorInvitations",
+                columns: new[] { "ProjectId", "Status" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_TaskAssignees_TaskId_UserId",
@@ -1359,6 +1572,11 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 name: "IX_Tasks_CreatedById",
                 table: "Tasks",
                 column: "CreatedById");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Tasks_MilestoneId",
+                table: "Tasks",
+                column: "MilestoneId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Tasks_ProjectId_Status_Position",
@@ -1506,6 +1724,12 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 name: "Messages");
 
             migrationBuilder.DropTable(
+                name: "MilestoneComments");
+
+            migrationBuilder.DropTable(
+                name: "MilestoneDeliverables");
+
+            migrationBuilder.DropTable(
                 name: "NotificationPreferences");
 
             migrationBuilder.DropTable(
@@ -1521,10 +1745,16 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 name: "ProjectMembers");
 
             migrationBuilder.DropTable(
+                name: "ProjectSupervisors");
+
+            migrationBuilder.DropTable(
                 name: "ProjectTechnologies");
 
             migrationBuilder.DropTable(
                 name: "RefreshTokens");
+
+            migrationBuilder.DropTable(
+                name: "SupervisorInvitations");
 
             migrationBuilder.DropTable(
                 name: "TaskAssignees");
@@ -1579,6 +1809,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
 
             migrationBuilder.DropTable(
                 name: "Skills");
+
+            migrationBuilder.DropTable(
+                name: "Milestones");
 
             migrationBuilder.DropTable(
                 name: "Projects");

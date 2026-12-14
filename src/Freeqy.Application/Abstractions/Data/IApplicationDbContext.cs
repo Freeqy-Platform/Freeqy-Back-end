@@ -1,6 +1,7 @@
 using Freeqy.Domain.Catalog;
 using Freeqy.Domain.Kanban;
 using Freeqy.Domain.Meetings;
+using Freeqy.Domain.Milestones;
 using Freeqy.Domain.Messaging;
 using Freeqy.Domain.Notifications;
 using Freeqy.Domain.Openings;
@@ -34,6 +35,8 @@ public interface IApplicationDbContext
     DbSet<ProjectMember> ProjectMembers { get; }
     DbSet<ProjectInvitation> ProjectInvitations { get; }
     DbSet<ProjectTechnology> ProjectTechnologies { get; }
+    DbSet<ProjectSupervisor> ProjectSupervisors { get; }
+    DbSet<SupervisorInvitation> SupervisorInvitations { get; }
 
     DbSet<Conversation> Conversations { get; }
     DbSet<ConversationParticipant> ConversationParticipants { get; }
@@ -55,6 +58,10 @@ public interface IApplicationDbContext
     DbSet<TaskChecklistItem> TaskChecklistItems { get; }
     DbSet<TaskLabel> TaskLabels { get; }
     DbSet<TaskComment> TaskComments { get; }
+
+    DbSet<Milestone> Milestones { get; }
+    DbSet<MilestoneDeliverable> MilestoneDeliverables { get; }
+    DbSet<MilestoneComment> MilestoneComments { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

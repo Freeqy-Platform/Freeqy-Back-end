@@ -4,6 +4,7 @@ using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
 using Freeqy.Application.Features.Teams;
 using Freeqy.Domain.Common;
+using Freeqy.Domain.Milestones;
 using Freeqy.Domain.Projects;
 
 namespace Freeqy.Application.Features.Projects;
@@ -22,10 +23,11 @@ public sealed record CreateProjectCommand(
     IReadOnlyCollection<Guid>? TechnologyIds,
     DateOnly? StartDate = null,
     DateOnly? EndDate = null,
-    Guid? TeamId = null) : ICommand<Guid>
+    Guid? TeamId = null,
+    ProjectType Type = ProjectType.Personal) : ICommand<Guid>
 {
     public ProjectDetails ToDetails() =>
-        new(Name, Description, Visibility, CategoryId, TechnologyIds ?? [], StartDate, EndDate);
+        new(Name, Description, Visibility, CategoryId, TechnologyIds ?? [], StartDate, EndDate, Type);
 }
 
 internal sealed class CreateProjectCommandValidator : AbstractValidator<CreateProjectCommand>
@@ -70,6 +72,11 @@ public sealed class CreateProjectCommandHandler(IApplicationDbContext db, ICurre
             return catalogError;
 
         db.Projects.Add(project);
+
+        // A graduation project starts with the template milestones (Proposal ... Defense), without dates
+        if (project.Type == ProjectType.Graduation)
+            db.Milestones.AddRange(Milestone.ForGraduation(project.Id));
+
         await db.SaveChangesAsync(cancellationToken);
 
         return project.Id;
@@ -87,10 +94,12 @@ public sealed record UpdateProjectCommand(
     Guid CategoryId,
     IReadOnlyCollection<Guid>? TechnologyIds,
     DateOnly? StartDate = null,
-    DateOnly? EndDate = null) : ICommand
+    DateOnly? EndDate = null,
+    ProjectType? Type = null) : ICommand
 {
-    public ProjectDetails ToDetails() =>
-        new(Name, Description, Visibility, CategoryId, TechnologyIds ?? [], StartDate, EndDate);
+    /// <summary><see cref="Type"/> null keeps <paramref name="current"/>. Switching to Graduation doesn't add the template.</summary>
+    public ProjectDetails ToDetails(ProjectType current = ProjectType.Personal) =>
+        new(Name, Description, Visibility, CategoryId, TechnologyIds ?? [], StartDate, EndDate, Type ?? current);
 }
 
 internal sealed class UpdateProjectCommandValidator : AbstractValidator<UpdateProjectCommand>
@@ -109,7 +118,7 @@ public sealed class UpdateProjectCommandHandler(IApplicationDbContext db, ICurre
         if (!access.Actor.CanManage)
             return ProjectErrors.NotAllowed.HideFrom(access);
 
-        var details = command.ToDetails();
+        var details = command.ToDetails(access.Project.Type);
         if (await db.CheckCatalogAsync(details, access.Project, cancellationToken) is { } catalogError)
             return catalogError;
 

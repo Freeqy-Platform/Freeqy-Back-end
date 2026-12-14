@@ -28,6 +28,14 @@ public enum ProjectStatus
     Archived = 4
 }
 
+/// <summary>What kind of project it is. A Graduation project starts with the template milestones.</summary>
+public enum ProjectType
+{
+    Personal = 1,
+    Graduation = 2,
+    Freelance = 3
+}
+
 public enum ProjectRole
 {
     /// <summary>
@@ -70,13 +78,20 @@ public sealed record ProjectDeleted(Guid ProjectId, Guid DeletedById, IReadOnlyL
 /// </summary>
 public sealed record ProjectActor
 {
-    internal ProjectActor(Guid userId, ProjectRole? role)
+    internal ProjectActor(Guid userId, ProjectRole? role, bool isSupervisor = false)
     {
         UserId = userId;
         Role = role;
+        IsSupervisor = isSupervisor;
     }
 
     public Guid UserId { get; }
+
+    /// <summary>
+    /// A supervisor of the project. Supervisors aren't members (<see cref="Role"/> is null): they read everything and
+    /// review milestones, but don't change the project.
+    /// </summary>
+    public bool IsSupervisor { get; }
 
     /// <summary>The effective role, or null for outsiders.</summary>
     public ProjectRole? Role { get; }
@@ -97,7 +112,7 @@ public sealed record ProjectActor
 /// <item>Per-owner limits span several projects, so handlers check them.</item>
 /// </list>
 /// </summary>
-public sealed class Project : Entity, IAuditable, ISoftDeletable
+public sealed partial class Project : Entity, IAuditable, ISoftDeletable
 {
     public const int NameMaxLength = 150;
     public const int DescriptionMaxLength = 4000;
@@ -117,6 +132,7 @@ public sealed class Project : Entity, IAuditable, ISoftDeletable
     public string? Description { get; private set; }
     public ProjectVisibility Visibility { get; private set; }
     public ProjectStatus Status { get; private set; }
+    public ProjectType Type { get; private set; }
     public Guid CategoryId { get; private set; }
     public DateOnly? StartDate { get; private set; }
     public DateOnly? EndDate { get; private set; }
@@ -177,14 +193,15 @@ public sealed class Project : Entity, IAuditable, ISoftDeletable
                 return new ProjectActor(userId, ProjectRole.Owner);
         }
 
-        return new ProjectActor(userId, MemberOf(userId)?.Role);
+        var role = MemberOf(userId)?.Role;
+        return new ProjectActor(userId, role, role is null && IsSupervisor(userId));
     }
 
     public ProjectMember? MemberOf(Guid userId) => _members.FirstOrDefault(m => m.UserId == userId);
 
     public bool IsMember(Guid userId) => MemberOf(userId) is not null;
 
-    public bool IsVisibleTo(ProjectActor actor) => Visibility == ProjectVisibility.Public || actor.Role is not null;
+    public bool IsVisibleTo(ProjectActor actor) => Visibility == ProjectVisibility.Public || actor.Role is not null || actor.IsSupervisor;
 
     public Result Update(ProjectActor actor, ProjectDetails details)
     {
@@ -412,6 +429,7 @@ public sealed class Project : Entity, IAuditable, ISoftDeletable
         NormalizedName = Normalize(details.Name);
         Description = string.IsNullOrWhiteSpace(details.Description) ? null : details.Description.Trim();
         Visibility = details.Visibility;
+        Type = details.Type;
         CategoryId = details.CategoryId;
         StartDate = details.StartDate;
         EndDate = details.EndDate;
@@ -434,7 +452,8 @@ public sealed record ProjectDetails(
     Guid CategoryId,
     IReadOnlyCollection<Guid> TechnologyIds,
     DateOnly? StartDate = null,
-    DateOnly? EndDate = null);
+    DateOnly? EndDate = null,
+    ProjectType Type = ProjectType.Personal);
 
 public sealed class ProjectMember : Entity
 {

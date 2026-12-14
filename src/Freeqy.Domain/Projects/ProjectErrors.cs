@@ -22,5 +22,9 @@ public static class ProjectErrors
     public static readonly Error TeamNotFound = Error.NotFound("Project.TeamNotFound", "Team not found.");
     public static readonly Error NotTeamManager = Error.Forbidden("Project.NotTeamManager", "You must be the Owner or an Admin of the team.");
     public static readonly Error CategoryNotFound = Error.Validation("Project.CategoryNotFound", "The category doesn't exist or isn't active.");
+    public static readonly Error AlreadySupervisor = Error.Conflict("Project.AlreadySupervisor", "This person already supervises the project.");
+    public static readonly Error SupervisorsFull = Error.Conflict("Project.SupervisorsFull", $"A project can have at most {Project.MaxSupervisors} supervisors (including pending invitations).");
+    public static readonly Error SupervisorNotFound = Error.NotFound("Project.SupervisorNotFound", "Supervisor not found.");
+    public static readonly Error EmailNotConfirmed = Error.Forbidden("Project.EmailNotConfirmed", "Confirm your email before accepting the invitation.");
     public static readonly Error TechnologyNotFound = Error.Validation("Project.TechnologyNotFound", "One or more technologies don't exist or aren't active.");
 }

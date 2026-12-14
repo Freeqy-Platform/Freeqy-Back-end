@@ -4,6 +4,7 @@ using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Kanban;
+using Freeqy.Domain.Milestones;
 using Freeqy.Domain.Projects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -121,6 +122,24 @@ public sealed class SetTaskLabelsCommandHandler(IApplicationDbContext db, ICurre
     public ValueTask<Result> Handle(SetTaskLabelsCommand command, CancellationToken cancellationToken) =>
         db.ChangeTaskAsync(command.TaskId, currentUser.Id!.Value, async (task, scope, userId) =>
             task.SetLabels(scope, userId, command.LabelIds, await db.LabelIdsAsync(task.ProjectId, cancellationToken)), cancellationToken);
+}
+
+// ---------- Milestone ----------
+
+/// <summary>Any project member links the task to one of the project's milestones, or unlinks it with null.</summary>
+public sealed record SetTaskMilestoneCommand(Guid TaskId, Guid? MilestoneId) : ICommand;
+
+public sealed class SetTaskMilestoneCommandHandler(IApplicationDbContext db, ICurrentUser currentUser) : ICommandHandler<SetTaskMilestoneCommand>
+{
+    public ValueTask<Result> Handle(SetTaskMilestoneCommand command, CancellationToken cancellationToken) =>
+        db.ChangeTaskAsync(command.TaskId, currentUser.Id!.Value, async (task, scope, userId) =>
+        {
+            if (command.MilestoneId is { } milestoneId
+                && !await db.Milestones.AnyAsync(m => m.Id == milestoneId && m.ProjectId == task.ProjectId, cancellationToken))
+                return MilestoneErrors.NotInProject;
+
+            return task.LinkMilestone(scope, userId, command.MilestoneId);
+        }, cancellationToken);
 }
 
 // ---------- Move ----------

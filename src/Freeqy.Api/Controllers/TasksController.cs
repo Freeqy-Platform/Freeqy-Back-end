@@ -27,12 +27,13 @@ public sealed class TasksController(ISender sender) : ApiController
     public async Task<IActionResult> Board(Guid projectId, [FromQuery] Guid? assigneeId, [FromQuery] Guid? labelId, CancellationToken cancellationToken) =>
         Match(await sender.Send(new GetBoardQuery(projectId, assigneeId, labelId), cancellationToken), Ok);
 
-    /// <summary>The project's tasks, paged, by column then board order. search matches the title.</summary>
+    /// <summary>The project's tasks, paged, by column then board order. search matches the title; milestoneId filters by milestone.</summary>
     [HttpGet("projects/{projectId:guid}/tasks")]
     [ProducesResponseType<PagedResponse<TaskCardResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List(Guid projectId, [FromQuery] ListRequest request, CancellationToken cancellationToken) =>
         Match(await sender.Send(new ListTasksQuery(
-            projectId, request.Status, request.AssigneeId, request.LabelId, request.Search, request.Page, request.PageSize), cancellationToken), Ok);
+            projectId, request.Status, request.AssigneeId, request.LabelId, request.Search, request.Page, request.PageSize, request.MilestoneId),
+            cancellationToken), Ok);
 
     /// <summary>Tasks assigned to the caller, soonest due first. Done ones only with includeDone.</summary>
     [HttpGet("tasks/mine")]
@@ -78,6 +79,11 @@ public sealed class TasksController(ISender sender) : ApiController
     [HttpPut("tasks/{taskId:guid}/labels")]
     public async Task<IActionResult> SetLabels(Guid taskId, LabelIdsRequest request, CancellationToken cancellationToken) =>
         Match(await sender.Send(new SetTaskLabelsCommand(taskId, request.LabelIds), cancellationToken), NoContent);
+
+    /// <summary>Links the task to a milestone of its project; milestoneId null unlinks it.</summary>
+    [HttpPut("tasks/{taskId:guid}/milestone")]
+    public async Task<IActionResult> SetMilestone(Guid taskId, MilestoneLinkRequest request, CancellationToken cancellationToken) =>
+        Match(await sender.Send(new SetTaskMilestoneCommand(taskId, request.MilestoneId), cancellationToken), NoContent);
 
     [HttpDelete("tasks/{taskId:guid}")]
     public async Task<IActionResult> Delete(Guid taskId, CancellationToken cancellationToken) =>
@@ -165,6 +171,8 @@ public sealed class TasksController(ISender sender) : ApiController
 
     public sealed record AssigneesRequest(IReadOnlyCollection<Guid> UserIds);
 
+    public sealed record MilestoneLinkRequest(Guid? MilestoneId);
+
     public sealed record LabelIdsRequest(IReadOnlyCollection<Guid> LabelIds);
 
     public sealed record ChecklistItemRequest(string Text, bool IsDone = false);
@@ -179,5 +187,6 @@ public sealed class TasksController(ISender sender) : ApiController
         Guid? LabelId = null,
         string? Search = null,
         int Page = 1,
-        int PageSize = Paging.DefaultPageSize);
+        int PageSize = Paging.DefaultPageSize,
+        Guid? MilestoneId = null);
 }

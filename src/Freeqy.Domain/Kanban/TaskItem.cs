@@ -36,20 +36,31 @@ public sealed record TaskAssigned(Guid TaskId, Guid ProjectId, Guid AssignedById
 public sealed record TaskDueSoon(Guid TaskId, Guid ProjectId, IReadOnlyList<Guid> AssigneeIds) : IDomainEvent;
 
 /// <summary>
-/// The people of a project, for its board: members see and edit tasks, managers also delete any task and manage labels.
+/// The people of a project, for its board and milestones: members see and edit tasks, managers also delete any task,
+/// manage labels and milestones; supervisors read everything and review milestones but change nothing else.
 /// Built from <see cref="Project.ActorFor"/>, so the board follows the project's rules (the owning team's Owner/Admins
 /// count as Owners). A board of an Archived or Completed project is read-only.
 /// </summary>
 public sealed class BoardScope
 {
-    private BoardScope(Guid projectId, bool isPublic, bool isReadOnly, IEnumerable<Guid> members, IEnumerable<Guid> managers)
+    private BoardScope(
+        Guid projectId, bool isPublic, bool isReadOnly, IEnumerable<Guid> members, IEnumerable<Guid> managers, IEnumerable<Guid> supervisors)
     {
         ProjectId = projectId;
         IsPublic = isPublic;
         IsReadOnly = isReadOnly;
         Members = members.ToHashSet();
         Managers = managers.Where(Members.Contains).ToHashSet();
+        Supervisors = supervisors.Where(id => !Members.Contains(id)).ToHashSet();
     }
+
+    /// <summary>Read everything, review milestones, and comment on them. Not members.</summary>
+    public IReadOnlySet<Guid> Supervisors { get; }
+
+    public bool IsSupervisor(Guid userId) => Supervisors.Contains(userId);
+
+    /// <summary>Members and supervisors.</summary>
+    public bool CanRead(Guid userId) => IsMember(userId) || IsSupervisor(userId);
 
     public Guid ProjectId { get; }
     public bool IsPublic { get; }
@@ -80,7 +91,8 @@ public sealed class BoardScope
             project.Visibility == ProjectVisibility.Public,
             project.Status is ProjectStatus.Archived or ProjectStatus.Completed,
             actors.Select(a => a.UserId),
-            actors.Where(a => a.CanManage).Select(a => a.UserId));
+            actors.Where(a => a.CanManage).Select(a => a.UserId),
+            project.Supervisors.Select(s => s.UserId));
     }
 
     /// <summary>Null when <paramref name="userId"/> may change the board.</summary>
@@ -131,6 +143,9 @@ public sealed class TaskItem : Entity, IAuditable, ISoftDeletable
 
     /// <summary>0-based order inside <see cref="Status"/>.</summary>
     public int Position { get; private set; }
+
+    /// <summary>The project milestone the task counts toward, if any.</summary>
+    public Guid? MilestoneId { get; private set; }
 
     /// <summary>When it last went to Done; null while open.</summary>
     public DateTime? CompletedAt { get; private set; }
@@ -224,6 +239,17 @@ public sealed class TaskItem : Entity, IAuditable, ISoftDeletable
         if (added.Count > 0)
             Raise(new TaskAssigned(Id, ProjectId, actorId, added));
 
+        return Result.Success();
+    }
+
+    /// <summary>Links the task to a milestone of its project (the handler checks that), or unlinks it with null.</summary>
+    public Result LinkMilestone(BoardScope scope, Guid actorId, Guid? milestoneId)
+    {
+        if (scope.CanChange(actorId) is { } denied)
+            return denied;
+
+        MilestoneId = milestoneId;
+        Raise(new TaskChanged(Id, ProjectId, actorId));
         return Result.Success();
     }
 

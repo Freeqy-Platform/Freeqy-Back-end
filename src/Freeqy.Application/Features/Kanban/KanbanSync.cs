@@ -11,7 +11,7 @@ namespace Freeqy.Application.Features.Kanban;
 
 /// <summary>
 /// Keeps boards in line with project membership: people who are no longer project members are unassigned from its
-/// tasks and stop receiving its board events. Each sync recomputes from the current membership, so running it again
+/// tasks and stop receiving its board events (removed supervisors stop receiving them too). Each sync recomputes from the current membership, so running it again
 /// is safe. A failure is logged, not thrown: the change that raised the event is already committed.
 /// </summary>
 public sealed class KanbanMembershipHandler(
@@ -20,8 +20,18 @@ public sealed class KanbanMembershipHandler(
     ILogger<KanbanMembershipHandler> logger) :
     INotificationHandler<ProjectMemberLeft>,
     INotificationHandler<TeamMemberLeft>,
-    INotificationHandler<TeamMemberRoleChanged>
+    INotificationHandler<TeamMemberRoleChanged>,
+    INotificationHandler<SupervisorRemoved>
 {
+    // A supervisor is never assigned to tasks; they only stop watching the board
+    public ValueTask Handle(SupervisorRemoved notification, CancellationToken cancellationToken) =>
+        Run(notification, async ct =>
+        {
+            var board = await db.LoadBoardAsync(notification.ProjectId, notification.UserId, ct);
+            if (board is not null && !board.Scope.CanRead(notification.UserId))
+                await notifier.MemberRemovedAsync(notification.ProjectId, notification.UserId, ct);
+        }, cancellationToken);
+
     public ValueTask Handle(ProjectMemberLeft notification, CancellationToken cancellationToken) =>
         Run(notification, ct => SyncProjectAsync(notification.ProjectId, notification.UserId, ct), cancellationToken);
 

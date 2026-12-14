@@ -1,6 +1,6 @@
 # Freeqy Back-end Roadmap
 
-> آخر تحديث: 2026-12-14 (المرحلة 2.3). المالك: back-end (مطور واحد). الهدف: تجهيز المنصة للنشر العام، وبعدها التوسع للفريلانس.
+> آخر تحديث: 2026-12-14 (المرحلة 2.4). المالك: back-end (مطور واحد). الهدف: تجهيز المنصة للنشر العام، وبعدها التوسع للفريلانس.
 
 ## الرؤية
 
@@ -130,14 +130,17 @@ tests/
 - [x] Realtime للـ board على `/hubs/board` (group لكل مشروع)، و notifications للـ assignment والكومنت والـ mention، وتذكير قبل الـ DueDate بيوم.
 - ربط Task بـ Milestone اتأجل لـ 2.4. التفاصيل والقرارات في `docs/HANDOFF.md`.
 
-### 2.4 Milestones و مشاريع التخرج
+### 2.4 Milestones و مشاريع التخرج ✅
 
-- `Milestone`: Title، DueDate، Status، Deliverables.
-- `ProjectType`: Graduation / Personal / Freelance. مشروع Graduation بيتعمل له template milestones تلقائي: Proposal، SRS، Design، Implementation، Documentation، Demo، Defense.
-- **Supervisor:**
-  - يتدعى بالإيميل، ويقدر يقرا كل حاجة في المشروع.
-  - يعلّق على الـ Milestones ويعمل لها Approve.
-  - ما يقدرش يعدّل Tasks.
+- [x] `Milestone`: Title، Description، DueDate، Status (Planned → InProgress → Submitted → Approved أو ChangesRequested)، ولحد 10 Deliverables (لينكات). الـ managers بيديروها، ولحد 30 لكل مشروع.
+- [x] `ProjectType`: Graduation / Personal / Freelance. مشروع Graduation بيتعمل له template milestones تلقائي: Proposal، SRS، Design، Implementation، Documentation، Demo، Defense.
+- [x] ربط Task بـ Milestone (مسح الـ Milestone بيفك الربط)، وعدد الـ Tasks والـ Done منها على كل Milestone.
+- [x] **Supervisor:**
+  - يتدعى بالإيميل حتى لو مش مسجّل، ويقبل بعد ما يأكد نفس الإيميل. لحد 2 لكل مشروع.
+  - يقرا كل حاجة في المشروع حتى لو private.
+  - يعلّق على الـ Milestones ويعمل لها Approve أو يطلب تعديلات (والـ managers كمان).
+  - ما يقدرش يعدّل Tasks، ومش عضو (لا chat ولا meetings).
+- التفاصيل والقرارات في `docs/HANDOFF.md`.
 
 ### 2.5 Resources و Files
 

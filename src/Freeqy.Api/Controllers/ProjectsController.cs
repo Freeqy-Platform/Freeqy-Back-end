@@ -40,7 +40,7 @@ public sealed class ProjectsController(ISender sender) : ApiController
     public async Task<IActionResult> Update(Guid projectId, ProjectDetailsRequest request, CancellationToken cancellationToken) =>
         Match(await sender.Send(new UpdateProjectCommand(
             projectId, request.Name, request.Description, request.Visibility, request.CategoryId,
-            request.TechnologyIds, request.StartDate, request.EndDate), cancellationToken), NoContent);
+            request.TechnologyIds, request.StartDate, request.EndDate, request.Type), cancellationToken), NoContent);
 
     [HttpPut("{projectId:guid}/status")]
     public async Task<IActionResult> ChangeStatus(Guid projectId, StatusRequest request, CancellationToken cancellationToken) =>
@@ -112,7 +112,8 @@ public sealed class ProjectsController(ISender sender) : ApiController
         Guid CategoryId,
         IReadOnlyCollection<Guid>? TechnologyIds,
         DateOnly? StartDate,
-        DateOnly? EndDate);
+        DateOnly? EndDate,
+        ProjectType? Type = null);
 
     public sealed record StatusRequest(ProjectStatus Status);
 
