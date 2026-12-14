@@ -1,10 +1,10 @@
 # Handoff: Phase 2 in progress
 
-> Last updated 2026-12-14 (Phase 2.4 Milestones, graduation projects, Supervisor). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
+> Last updated 2026-12-14 (Phase 2.5 Resources and Files). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
 
 ## Where things stand
 
-- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications), PR #39 (Meetings), PR #40 (Phase 1 cleanup), PR #41 (Phase 2.1 Openings and Join Requests), PR #42 (Phase 2.2 Discovery and Matching) and PR #43 (Phase 2.3 Tasks and Kanban). Phase 2.4 is on `feat/phase-2.4-milestones` with its own PR. Open a new branch and PR per phase.
+- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications), PR #39 (Meetings), PR #40 (Phase 1 cleanup), PR #41 (Phase 2.1 Openings and Join Requests), PR #42 (Phase 2.2 Discovery and Matching), PR #43 (Phase 2.3 Tasks and Kanban) and PR #44 (Phase 2.4 Milestones). Phase 2.5 is on `feat/phase-2.5-resources` with its own PR. Open a new branch and PR per phase.
 - **Phase 0 (hardening the legacy API): done.** Commits `433f6d9` and `aa8e261`.
 - **Phase 1 (Clean Architecture): done.** Every module is ported and merged (Meetings, the last one, in PR #39). The cleanup removed the legacy project.
   - New solution under `src/` (Domain, Application, Infrastructure, Api) and `tests/` (Architecture, Application.UnitTests, Api.IntegrationTests), on .NET 10.
@@ -12,8 +12,25 @@
 - **Phase 2.1 (Openings and Join Requests): done** (merged in PR #41).
 - **Phase 2.2 (Discovery and Matching): done** (merged in PR #42).
 - **Phase 2.3 (Tasks and Kanban): done** (merged in PR #43).
-- **Phase 2.4 (Milestones, graduation projects, Supervisor): built**, see below. Next is 2.5 (Resources and Files).
-- All tests pass: 5 architecture, 164 unit, 126 integration (Testcontainers SQL Server 2022 + Full-Text Search, needs Docker running).
+- **Phase 2.4 (Milestones, graduation projects, Supervisor): done** (merged in PR #44).
+- **Phase 2.5 (Resources and Files): built**, see below. Next is 2.6 (Activity Log).
+- All tests pass: 5 architecture, 206 unit, 136 integration (Testcontainers SQL Server 2022 + Full-Text Search, needs Docker running).
+
+### Resources and Files (what was built, Phase 2.5)
+
+- Storage: `IFileStorage` gained `UploadPrivateFileAsync` (Cloudinary raw upload, type `authenticated`, public id `{RootFolder}/{folder}/{guid}{ext}`; key `raw:{publicId}`) and `GetDownloadUrl` (Cloudinary `DownloadPrivate`, signed, `attachment` with the original file name, computed locally). `DeleteAsync` deletes both kinds (profile image keys have no prefix). `UnconfiguredFileStorage` refuses private uploads in Development without keys. Integration tests use `InMemoryFileStorage` (fake links `https://files.test/download/{key}?...`, `KeyOf`, `Read`, `Count`).
+- Accepted files (`AttachmentFiles` in `Application/Abstractions/Storage`): the extension picks the type and the first bytes must match (JPEG, PNG, WebP, GIF, `%PDF-`, ZIP for DOCX/XLSX/PPTX/ZIP, UTF-8 without NUL for TXT/MD). The declared content type is ignored; the stored one is canonical. File names lose any path and control characters and are cut to 255 characters (keeping the extension). 1 byte to 10 MB (`FileLimits`).
+- Domain (`Freeqy.Domain.Files`): `ProjectResource` (`Kind` `Link`/`File`, title 200, description 1000, url 2000 http/https; check constraint `CK_ProjectResources_Kind`; hard delete), `TaskAttachment` (20 per task), `UploadedFile`, `FileLimits`, `FileErrors`, `ResourceErrors`, `AttachmentErrors`. `MessageAttachment` lives in `Freeqy.Domain.Messaging` under `Message.Attachments` (5 per message; `Conversation.Post` takes files, and the text may then be empty; `Message.Delete` clears them). Rules reuse `BoardScope`: members add (`CanChange`), the adder (while a member) or a manager edits/deletes, supervisors read only, Archived/Completed → 409 `Task.BoardReadOnly`.
+- Quotas: 100 resources per project; 250 MB per project counting file resources, task attachments and attachments in the project's #general and channels (`MessageAttachment.ProjectId`); 250 MB per user for files sent in direct and team conversations. Checked before uploading (`CheckCanAdd`), so a refused file is never stored.
+- Order in upload handlers: access and quota → file type from the bytes → upload → entity → save. A failed save deletes the just-uploaded files (`SaveOrDiscardAsync`). Deletes save first, then delete from storage (`DeleteQuietlyAsync` logs failures).
+- `FileCleanupHandler`: `TaskDeleted` deletes the task's attachments; `ProjectDeleted` deletes the project's resources, task attachments and channel attachments (rows, then files; archived channels keep the messages without files).
+- `ResourcesController` at `/api/v1` (`[Authorize]`; public outsiders 403, private outsiders 404):
+  - `GET projects/{projectId}/resources?kind=` (newest first, plus `ResourceCount`/`MaxResources`, `UsedBytes`/`MaxBytes`, `CanAdd`), `GET resources/{resourceId}`, `POST projects/{projectId}/resources/links` (`title`, `url`, `description?`), `POST projects/{projectId}/resources/files` (multipart `file`, `title?` defaulting to the file name, `description?`), `PUT resources/{resourceId}` (`url` for links only, null keeps it; a file → 400 `Resource.NotALink`), `DELETE resources/{resourceId}`.
+  - `GET/POST tasks/{taskId}/attachments` (multipart `file`), `DELETE tasks/{taskId}/attachments/{attachmentId}`. Task cards and details have `AttachmentCount`.
+- Messages: `POST /api/v1/conversations/{conversationId}/messages/files` (multipart `files` 1-5, `content?`). `MessageResponse.Attachments` (each `{ id, file }`) is filled in message lists, send/edit responses and the `MessageReceived`/`MessageEdited` hub events; it's null only for `lastMessage` in conversation lists. Deleting a message deletes its files.
+- Every file comes back as `FileDownloadResponse` (`fileName`, `contentType`, `sizeBytes`, `downloadUrl`, `downloadUrlExpiresAt`), signed for 1 hour (`FileLinks.Lifetime`) at read time. Links are never stored.
+- Migration `InitialCreate` regenerated (new tables `ProjectResources`, `TaskAttachments`, `MessageAttachments`).
+- Known gaps: the Cloudinary calls (raw authenticated upload, `DownloadPrivate`, raw delete) aren't exercised by tests (the fake replaces them); check one upload and download against a real account before launch. Quota checks can race under concurrent uploads (two uploads can pass together). No realtime board event when attachments change (clients reload the card). No image previews or thumbnails (images are stored raw). No virus scanning. Comments (task and milestone) take no files.
 
 ### Milestones, graduation projects, Supervisor (what was built, Phase 2.4)
 
@@ -159,7 +176,20 @@
 - Deleting a team soft-deletes it and hard-deletes its members and invitations. It is refused (409 `Team.HasProjects`) while the team owns live projects.
 - Not built: team avatar/banner (can reuse `IFileStorage`). Join requests are in the Openings module (2.1).
 
-## Decisions for Milestones, graduation projects, Supervisor (Phase 2.4, answered 2026-12-14)
+## Decisions for Resources and Files (Phase 2.5, answered 2026-12-14)
+
+1. Workflow: PR #44 (Phase 2.4) was merged first; 2.5 is on a new branch, `feat/phase-2.5-resources`, from `main`, with its own PR.
+2. Scope: project resources (links and files on Cloudinary), file attachments on tasks, and file attachments on messages, all in 2.5 with the same type and size rules.
+3. Allowed files: images (JPEG, PNG, WebP, GIF), PDF, Office (DOCX, XLSX, PPTX), text (TXT, MD) and ZIP. Up to 10 MB per file (the raw-file limit of Cloudinary's free plan). The type is checked from the file's bytes (signature), not only the extension or the declared content type.
+4. Permissions: any project member (including the owning team's Owner/Admins) adds a resource or attaches a file; the person who added it or a project manager (Owner/Lead) edits or deletes it.
+5. Limits per project: 100 resources (links and files), and 250 MB of stored files in total (resources, task attachments and attachments in the project's channels).
+6. Deleting a project deletes its files from Cloudinary. Archived and Completed projects keep their files readable but read-only (no adding or deleting, 409), like the board.
+7. Supervisors read and download the resources and task attachments (even in a private project) but never add or delete. They aren't in the project's chat, so they don't see message attachments.
+8. Access to the files: uploaded to Cloudinary as `authenticated` (not public). The API returns a signed download link that expires (1 hour), only to callers who can see the item. Links are never stored.
+
+Smaller choices made while building (not asked): files in direct and team conversations belong to no project, so they count toward a 250 MB quota per sender; message attachments follow the conversation's rules (participants read them; an archived project's channels aren't locked by the project status); up to 5 files per message and 20 per task; deleting a task or a message deletes its files; all files are stored as raw (no image resizing or previews); the title of a file resource defaults to its name; resources are hard-deleted.
+
+
 
 1. Supervisor: project managers invite by email, even when nobody has registered that email yet. The email carries a link; the person signs up (or in) with that email, confirms it, and accepts. A supervisor reads everything in the project (even a private one), comments on milestones and approves them, but never edits tasks.
 2. `ProjectType`: `Graduation` / `Personal` / `Freelance`, chosen at creation (default `Personal`) and changeable later by managers. Creating a `Graduation` project adds 7 template milestones (Proposal, SRS, Design, Implementation, Documentation, Demo, Defense) without dates; managers edit or delete them. Switching to `Graduation` later doesn't add the template.
@@ -287,10 +317,10 @@ Team roles (from the roadmap): `Owner`, `Admin`, `Member`.
 2. ~~2.2 Discovery and Matching~~
 3. ~~2.3 Tasks and Kanban~~
 4. ~~2.4 Milestones, graduation projects, Supervisor~~
-5. 2.5 Resources and Files
+5. ~~2.5 Resources and Files~~
 6. 2.6 Activity Log
 
-**Next:** 2.5 Resources and Files (links and Cloudinary uploads, attachments on messages and tasks). Ask the owner the open questions for it first.
+**Next:** 2.6 Activity Log (`ActivityEntry` per project: task done, member joined, milestone approved...; feeds the feed and the portfolio). Ask the owner the open questions for it first.
 
 
 ## Conventions in the new code

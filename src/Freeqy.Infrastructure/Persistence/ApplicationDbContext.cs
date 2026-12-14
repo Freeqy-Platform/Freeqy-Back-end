@@ -1,5 +1,6 @@
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Domain.Catalog;
+using Freeqy.Domain.Files;
 using Freeqy.Domain.Kanban;
 using Freeqy.Domain.Meetings;
 using Freeqy.Domain.Milestones;
@@ -62,6 +63,10 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<Milestone> Milestones => Set<Milestone>();
     public DbSet<MilestoneDeliverable> MilestoneDeliverables => Set<MilestoneDeliverable>();
     public DbSet<MilestoneComment> MilestoneComments => Set<MilestoneComment>();
+
+    public DbSet<ProjectResource> ProjectResources => Set<ProjectResource>();
+    public DbSet<TaskAttachment> TaskAttachments => Set<TaskAttachment>();
+    public DbSet<MessageAttachment> MessageAttachments => Set<MessageAttachment>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

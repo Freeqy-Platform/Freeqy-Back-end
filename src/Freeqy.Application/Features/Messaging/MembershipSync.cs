@@ -1,4 +1,5 @@
 using Freeqy.Application.Abstractions.Data;
+using Freeqy.Application.Abstractions.Storage;
 using Freeqy.Application.Features.Teams;
 using Freeqy.Domain.Messaging;
 using Freeqy.Domain.Projects;
@@ -149,7 +150,12 @@ public sealed class ConversationMembershipHandler(IApplicationDbContext db, Time
 }
 
 /// <summary>Forwards saved chat changes to connected clients.</summary>
-public sealed class ChatRealtimeHandler(IChatNotifier notifier, ILogger<ChatRealtimeHandler> logger) :
+public sealed class ChatRealtimeHandler(
+    IChatNotifier notifier,
+    IApplicationDbContext db,
+    IFileStorage storage,
+    TimeProvider timeProvider,
+    ILogger<ChatRealtimeHandler> logger) :
     INotificationHandler<MessagePosted>,
     INotificationHandler<MessageEdited>,
     INotificationHandler<MessageDeleted>,
@@ -158,10 +164,15 @@ public sealed class ChatRealtimeHandler(IChatNotifier notifier, ILogger<ChatReal
     INotificationHandler<ParticipantRemoved>
 {
     public ValueTask Handle(MessagePosted e, CancellationToken cancellationToken) =>
-        Run(e, ct => notifier.MessagePostedAsync(new MessageResponse(e.MessageId, e.ConversationId, e.SenderId, e.Content, e.SentAt, null, false), ct), cancellationToken);
+        Run(e, async ct => await notifier.MessagePostedAsync(
+            new MessageResponse(e.MessageId, e.ConversationId, e.SenderId, e.Content, e.SentAt, null, false, await AttachmentsOf(e.MessageId, ct)), ct), cancellationToken);
 
     public ValueTask Handle(MessageEdited e, CancellationToken cancellationToken) =>
-        Run(e, ct => notifier.MessageEditedAsync(new MessageResponse(e.MessageId, e.ConversationId, e.SenderId, e.Content, e.SentAt, e.EditedAt, false), ct), cancellationToken);
+        Run(e, async ct => await notifier.MessageEditedAsync(
+            new MessageResponse(e.MessageId, e.ConversationId, e.SenderId, e.Content, e.SentAt, e.EditedAt, false, await AttachmentsOf(e.MessageId, ct)), ct), cancellationToken);
+
+    private async Task<IReadOnlyList<MessageAttachmentResponse>> AttachmentsOf(Guid messageId, CancellationToken cancellationToken) =>
+        (await db.AttachmentsOfAsync([messageId], storage, timeProvider.GetUtcNow().UtcDateTime, cancellationToken)).GetValueOrDefault(messageId) ?? [];
 
     public ValueTask Handle(MessageDeleted e, CancellationToken cancellationToken) =>
         Run(e, ct => notifier.MessageDeletedAsync(e.ConversationId, e.MessageId, ct), cancellationToken);

@@ -734,6 +734,40 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "ProjectResources",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ProjectId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Kind = table.Column<string>(type: "nvarchar(10)", maxLength: 10, nullable: false),
+                    Title = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                    Description = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: true),
+                    Url = table.Column<string>(type: "nvarchar(2000)", maxLength: 2000, nullable: true),
+                    StorageKey = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true),
+                    FileName = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    ContentType = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                    SizeBytes = table.Column<long>(type: "bigint", nullable: true),
+                    CreatedById = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ProjectResources", x => x.Id);
+                    table.CheckConstraint("CK_ProjectResources_Kind", "([Kind] = 'Link' AND [Url] IS NOT NULL AND [StorageKey] IS NULL) OR ([Kind] = 'File' AND [Url] IS NULL AND [StorageKey] IS NOT NULL)");
+                    table.ForeignKey(
+                        name: "FK_ProjectResources_Projects_ProjectId",
+                        column: x => x.ProjectId,
+                        principalTable: "Projects",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_ProjectResources_Users_CreatedById",
+                        column: x => x.CreatedById,
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "ProjectSupervisors",
                 columns: table => new
                 {
@@ -1093,6 +1127,47 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "MessageAttachments",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    MessageId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ConversationId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ProjectId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    UploadedById = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    StorageKey = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: false),
+                    FileName = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    ContentType = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
+                    SizeBytes = table.Column<long>(type: "bigint", nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_MessageAttachments", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_MessageAttachments_Conversations_ConversationId",
+                        column: x => x.ConversationId,
+                        principalTable: "Conversations",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_MessageAttachments_Messages_MessageId",
+                        column: x => x.MessageId,
+                        principalTable: "Messages",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_MessageAttachments_Projects_ProjectId",
+                        column: x => x.ProjectId,
+                        principalTable: "Projects",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_MessageAttachments_Users_UploadedById",
+                        column: x => x.UploadedById,
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "TaskAssignees",
                 columns: table => new
                 {
@@ -1115,6 +1190,40 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                         principalTable: "Users",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "TaskAttachments",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    TaskId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ProjectId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    UploadedById = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    StorageKey = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: false),
+                    FileName = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    ContentType = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
+                    SizeBytes = table.Column<long>(type: "bigint", nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_TaskAttachments", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_TaskAttachments_Projects_ProjectId",
+                        column: x => x.ProjectId,
+                        principalTable: "Projects",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_TaskAttachments_Tasks_TaskId",
+                        column: x => x.TaskId,
+                        principalTable: "Tasks",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_TaskAttachments_Users_UploadedById",
+                        column: x => x.UploadedById,
+                        principalTable: "Users",
+                        principalColumn: "Id");
                 });
 
             migrationBuilder.CreateTable(
@@ -1318,6 +1427,26 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 columns: new[] { "TeamId", "StartsAt" });
 
             migrationBuilder.CreateIndex(
+                name: "IX_MessageAttachments_ConversationId",
+                table: "MessageAttachments",
+                column: "ConversationId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_MessageAttachments_MessageId",
+                table: "MessageAttachments",
+                column: "MessageId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_MessageAttachments_ProjectId",
+                table: "MessageAttachments",
+                column: "ProjectId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_MessageAttachments_UploadedById_ProjectId",
+                table: "MessageAttachments",
+                columns: new[] { "UploadedById", "ProjectId" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Messages_ConversationId_SentAt",
                 table: "Messages",
                 columns: new[] { "ConversationId", "SentAt" });
@@ -1443,6 +1572,16 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 column: "UserId");
 
             migrationBuilder.CreateIndex(
+                name: "IX_ProjectResources_CreatedById",
+                table: "ProjectResources",
+                column: "CreatedById");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ProjectResources_ProjectId_CreatedAt",
+                table: "ProjectResources",
+                columns: new[] { "ProjectId", "CreatedAt" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Projects_CategoryId",
                 table: "Projects",
                 column: "CategoryId");
@@ -1535,6 +1674,21 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 name: "IX_TaskAssignees_UserId",
                 table: "TaskAssignees",
                 column: "UserId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_TaskAttachments_ProjectId",
+                table: "TaskAttachments",
+                column: "ProjectId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_TaskAttachments_TaskId_CreatedAt",
+                table: "TaskAttachments",
+                columns: new[] { "TaskId", "CreatedAt" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_TaskAttachments_UploadedById",
+                table: "TaskAttachments",
+                column: "UploadedById");
 
             migrationBuilder.CreateIndex(
                 name: "IX_TaskChecklistItems_TaskId_Position",
@@ -1721,7 +1875,7 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 name: "MeetingAttendees");
 
             migrationBuilder.DropTable(
-                name: "Messages");
+                name: "MessageAttachments");
 
             migrationBuilder.DropTable(
                 name: "MilestoneComments");
@@ -1745,6 +1899,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 name: "ProjectMembers");
 
             migrationBuilder.DropTable(
+                name: "ProjectResources");
+
+            migrationBuilder.DropTable(
                 name: "ProjectSupervisors");
 
             migrationBuilder.DropTable(
@@ -1758,6 +1915,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
 
             migrationBuilder.DropTable(
                 name: "TaskAssignees");
+
+            migrationBuilder.DropTable(
+                name: "TaskAttachments");
 
             migrationBuilder.DropTable(
                 name: "TaskChecklistItems");
@@ -1793,7 +1953,7 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 name: "Meetings");
 
             migrationBuilder.DropTable(
-                name: "Conversations");
+                name: "Messages");
 
             migrationBuilder.DropTable(
                 name: "Openings");
@@ -1809,6 +1969,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
 
             migrationBuilder.DropTable(
                 name: "Skills");
+
+            migrationBuilder.DropTable(
+                name: "Conversations");
 
             migrationBuilder.DropTable(
                 name: "Milestones");

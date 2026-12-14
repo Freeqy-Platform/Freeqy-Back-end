@@ -1,4 +1,5 @@
 using Freeqy.Domain.Common;
+using Freeqy.Domain.Files;
 using Freeqy.Domain.Projects;
 
 namespace Freeqy.Domain.Messaging;
@@ -167,13 +168,22 @@ public sealed class Conversation : Entity, IAuditable
         return Result.Success();
     }
 
-    public Result<Message> Post(Guid senderId, string content, DateTime now)
+    /// <param name="files">Already stored files to attach (up to <see cref="Message.MaxAttachments"/>). With files, the
+    /// text may be empty.</param>
+    public Result<Message> Post(Guid senderId, string content, DateTime now, IReadOnlyList<UploadedFile>? files = null)
     {
         var allowed = CheckCanWrite(senderId);
         if (allowed.IsFailure)
             return allowed.Error;
 
-        var message = Message.Create(Id, senderId, content.Trim(), now);
+        files ??= [];
+        if (files.Count > Message.MaxAttachments)
+            return MessagingErrors.TooManyAttachments;
+
+        if (string.IsNullOrWhiteSpace(content) && files.Count == 0)
+            return MessagingErrors.EmptyMessage;
+
+        var message = Message.Create(this, senderId, content.Trim(), now, files);
         LastMessageAt = now;
         ParticipantOf(senderId)!.MarkRead(now);
         return message;
@@ -366,9 +376,15 @@ public sealed record MessageDeleted(Guid ConversationId, Guid MessageId) : IDoma
 public sealed class Message : Entity
 {
     public const int ContentMaxLength = 4000;
+    public const int MaxAttachments = 5;
     public static readonly TimeSpan EditWindow = TimeSpan.FromMinutes(15);
 
+    private readonly List<MessageAttachment> _attachments = [];
+
     private Message() { }
+
+    /// <summary>Removed (and their files deleted) when the message is deleted.</summary>
+    public IReadOnlyCollection<MessageAttachment> Attachments => _attachments.AsReadOnly();
 
     public Guid ConversationId { get; private set; }
     public Guid SenderId { get; private set; }
@@ -381,10 +397,13 @@ public sealed class Message : Entity
 
     public bool IsDeleted => DeletedAt is not null;
 
-    internal static Message Create(Guid conversationId, Guid senderId, string content, DateTime now)
+    internal static Message Create(Conversation conversation, Guid senderId, string content, DateTime now, IReadOnlyList<UploadedFile> files)
     {
-        var message = new Message { ConversationId = conversationId, SenderId = senderId, Content = content, SentAt = now };
-        message.Raise(new MessagePosted(conversationId, message.Id, senderId, content, now));
+        var message = new Message { ConversationId = conversation.Id, SenderId = senderId, Content = content, SentAt = now };
+        foreach (var file in files)
+            message._attachments.Add(MessageAttachment.Create(message, conversation.ProjectId, file));
+
+        message.Raise(new MessagePosted(conversation.Id, message.Id, senderId, content, now));
         return message;
     }
 
@@ -401,6 +420,10 @@ public sealed class Message : Entity
         return Result.Success();
     }
 
+    /// <summary>
+    /// Author only, within <see cref="EditWindow"/>. Removes the attachments: the handler deletes their files
+    /// (the storage keys of the attachments loaded before the call).
+    /// </summary>
     public Result Delete(Guid userId, DateTime now)
     {
         var allowed = CheckAuthor(userId, now);
@@ -409,6 +432,7 @@ public sealed class Message : Entity
 
         Content = null;
         DeletedAt = now;
+        _attachments.Clear();
         Raise(new MessageDeleted(ConversationId, Id));
         return Result.Success();
     }
@@ -426,4 +450,39 @@ public sealed class Message : Entity
 
         return Result.Success();
     }
+}
+
+/// <summary>
+/// A file sent with a message. Readable by whoever can read the message. Files sent in a project's channels count toward
+/// the project's storage (<see cref="ProjectId"/>); the others toward the sender's personal storage.
+/// </summary>
+public sealed class MessageAttachment : Entity
+{
+    private MessageAttachment() { }
+
+    public Guid MessageId { get; private set; }
+    public Guid ConversationId { get; private set; }
+
+    /// <summary>The project of the conversation (#general or a channel); null for direct and team conversations.</summary>
+    public Guid? ProjectId { get; private set; }
+
+    public Guid UploadedById { get; private set; }
+    public string StorageKey { get; private set; } = string.Empty;
+    public string FileName { get; private set; } = string.Empty;
+    public string ContentType { get; private set; } = string.Empty;
+    public long SizeBytes { get; private set; }
+    public DateTime CreatedAt { get; private set; }
+
+    internal static MessageAttachment Create(Message message, Guid? projectId, UploadedFile file) => new()
+    {
+        MessageId = message.Id,
+        ConversationId = message.ConversationId,
+        ProjectId = projectId,
+        UploadedById = message.SenderId,
+        StorageKey = file.StorageKey,
+        FileName = file.FileName,
+        ContentType = file.ContentType,
+        SizeBytes = file.SizeBytes,
+        CreatedAt = message.SentAt
+    };
 }

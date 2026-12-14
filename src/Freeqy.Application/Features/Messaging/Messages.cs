@@ -2,9 +2,13 @@ using FluentValidation;
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
+using Freeqy.Application.Abstractions.Storage;
+using Freeqy.Application.Features.Files;
 using Freeqy.Domain.Common;
+using Freeqy.Domain.Files;
 using Freeqy.Domain.Messaging;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Freeqy.Application.Features.Messaging;
 
@@ -26,7 +30,7 @@ internal sealed class ListMessagesQueryValidator : AbstractValidator<ListMessage
     public ListMessagesQueryValidator() => RuleFor(x => x.Limit).InclusiveBetween(1, ListMessagesQuery.MaxLimit);
 }
 
-public sealed class ListMessagesQueryHandler(IApplicationDbContext db, ICurrentUser currentUser)
+public sealed class ListMessagesQueryHandler(IApplicationDbContext db, ICurrentUser currentUser, IFileStorage storage, TimeProvider timeProvider)
     : IQueryHandler<ListMessagesQuery, MessagesPageResponse>
 {
     public async ValueTask<Result<MessagesPageResponse>> Handle(ListMessagesQuery query, CancellationToken cancellationToken)
@@ -46,11 +50,14 @@ public sealed class ListMessagesQueryHandler(IApplicationDbContext db, ICurrentU
         var newestFirst = await messages
             .OrderByDescending(m => m.SentAt)
             .Take(query.Limit + 1)
-            .Select(m => new MessageResponse(m.Id, m.ConversationId, m.SenderId, m.Content, m.SentAt, m.EditedAt, m.DeletedAt != null))
+            .Select(m => new MessageResponse(m.Id, m.ConversationId, m.SenderId, m.Content, m.SentAt, m.EditedAt, m.DeletedAt != null, null))
             .ToListAsync(cancellationToken);
 
         var hasMore = newestFirst.Count > query.Limit;
-        var items = newestFirst.Take(query.Limit).Reverse().ToList();
+        var page = newestFirst.Take(query.Limit).Reverse().ToList();
+        var attachments = await db.AttachmentsOfAsync(
+            page.Where(m => !m.IsDeleted).Select(m => m.Id).ToList(), storage, timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
+        var items = page.Select(m => m with { Attachments = attachments.GetValueOrDefault(m.Id) ?? [] }).ToList();
 
         return new MessagesPageResponse(items, hasMore ? items[0].SentAt : null);
     }
@@ -65,7 +72,7 @@ internal sealed class SendMessageCommandValidator : AbstractValidator<SendMessag
     public SendMessageCommandValidator() => RuleFor(x => x.Content).MessageContent();
 }
 
-public sealed class SendMessageCommandHandler(IApplicationDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+public sealed class SendMessageCommandHandler(IApplicationDbContext db, ICurrentUser currentUser, IFileStorage storage, TimeProvider timeProvider)
     : ICommandHandler<SendMessageCommand, MessageResponse>
 {
     public async ValueTask<Result<MessageResponse>> Handle(SendMessageCommand command, CancellationToken cancellationToken)
@@ -81,7 +88,70 @@ public sealed class SendMessageCommandHandler(IApplicationDbContext db, ICurrent
 
         db.Messages.Add(posted.Value);
         await db.SaveChangesAsync(cancellationToken);
-        return posted.Value.ToResponse();
+        return posted.Value.ToResponse(storage, timeProvider.GetUtcNow().UtcDateTime);
+    }
+}
+
+/// <summary>
+/// A message with 1 to 5 files (the text may be empty). Files sent in a project's #general or channels count toward the
+/// project's storage; files in direct and team conversations toward the sender's.
+/// </summary>
+public sealed record SendMessageWithFilesCommand(Guid ConversationId, string? Content, IReadOnlyList<FileUpload> Files) : ICommand<MessageResponse>;
+
+internal sealed class SendMessageWithFilesCommandValidator : AbstractValidator<SendMessageWithFilesCommand>
+{
+    public SendMessageWithFilesCommandValidator()
+    {
+        RuleFor(x => x.Content).MaximumLength(Message.ContentMaxLength);
+        RuleFor(x => x.Files).NotNull()
+            .Must(f => f is { Count: > 0 and <= Message.MaxAttachments })
+            .WithMessage($"Attach 1 to {Message.MaxAttachments} files.");
+        RuleForEach(x => x.Files).ValidUpload();
+    }
+}
+
+public sealed class SendMessageWithFilesCommandHandler(
+    IApplicationDbContext db,
+    ICurrentUser currentUser,
+    IFileStorage storage,
+    TimeProvider timeProvider,
+    ILogger<SendMessageWithFilesCommandHandler> logger) : ICommandHandler<SendMessageWithFilesCommand, MessageResponse>
+{
+    public async ValueTask<Result<MessageResponse>> Handle(SendMessageWithFilesCommand command, CancellationToken cancellationToken)
+    {
+        var userId = currentUser.Id!.Value;
+        var conversation = await db.LoadForUserAsync(command.ConversationId, userId, cancellationToken);
+        if (conversation is null)
+            return MessagingErrors.NotFound;
+
+        // Everything that can refuse the files is checked before they're stored
+        var writable = conversation.CheckCanWrite(userId);
+        if (writable.IsFailure)
+            return writable.Error;
+
+        var newBytes = command.Files.Sum(f => f.Length);
+        var full = conversation.ProjectId is { } projectId
+            ? FileLimits.CheckQuota(await db.ProjectStorageUsedAsync(projectId, cancellationToken), newBytes, FileLimits.MaxProjectBytes, FileErrors.ProjectStorageFull)
+            : FileLimits.CheckQuota(await db.PersonalStorageUsedAsync(userId, cancellationToken), newBytes, FileLimits.MaxPersonalBytes, FileErrors.PersonalStorageFull);
+        if (full is not null)
+            return full;
+
+        var checkedFiles = await FileUploads.CheckAsync(command.Files, cancellationToken);
+        if (checkedFiles.IsFailure)
+            return checkedFiles.Error;
+
+        var stored = await storage.StoreAsync(checkedFiles.Value, $"conversations/{conversation.Id}", logger, cancellationToken);
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var posted = conversation.Post(userId, command.Content ?? string.Empty, now, stored);
+        if (posted.IsFailure)
+        {
+            await storage.DeleteQuietlyAsync(stored.Select(f => f.StorageKey), logger, CancellationToken.None);
+            return posted.Error;
+        }
+
+        db.Messages.Add(posted.Value);
+        await db.SaveOrDiscardAsync(storage, stored, logger, cancellationToken);
+        return posted.Value.ToResponse(storage, now);
     }
 }
 
@@ -95,7 +165,7 @@ internal sealed class EditMessageCommandValidator : AbstractValidator<EditMessag
     public EditMessageCommandValidator() => RuleFor(x => x.Content).MessageContent();
 }
 
-public sealed class EditMessageCommandHandler(IApplicationDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+public sealed class EditMessageCommandHandler(IApplicationDbContext db, ICurrentUser currentUser, IFileStorage storage, TimeProvider timeProvider)
     : ICommandHandler<EditMessageCommand, MessageResponse>
 {
     public async ValueTask<Result<MessageResponse>> Handle(EditMessageCommand command, CancellationToken cancellationToken)
@@ -105,19 +175,25 @@ public sealed class EditMessageCommandHandler(IApplicationDbContext db, ICurrent
         if (found.IsFailure)
             return found.Error;
 
-        var edited = found.Value.Edit(userId, command.Content, timeProvider.GetUtcNow().UtcDateTime);
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var edited = found.Value.Edit(userId, command.Content, now);
         if (edited.IsFailure)
             return edited.Error;
 
         await db.SaveChangesAsync(cancellationToken);
-        return found.Value.ToResponse();
+        return found.Value.ToResponse(storage, now);
     }
 }
 
+/// <summary>Author only, within 15 minutes. Its files are deleted from storage.</summary>
 public sealed record DeleteMessageCommand(Guid ConversationId, Guid MessageId) : ICommand;
 
-public sealed class DeleteMessageCommandHandler(IApplicationDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
-    : ICommandHandler<DeleteMessageCommand>
+public sealed class DeleteMessageCommandHandler(
+    IApplicationDbContext db,
+    ICurrentUser currentUser,
+    IFileStorage storage,
+    TimeProvider timeProvider,
+    ILogger<DeleteMessageCommandHandler> logger) : ICommandHandler<DeleteMessageCommand>
 {
     public async ValueTask<Result> Handle(DeleteMessageCommand command, CancellationToken cancellationToken)
     {
@@ -126,11 +202,13 @@ public sealed class DeleteMessageCommandHandler(IApplicationDbContext db, ICurre
         if (found.IsFailure)
             return found.Error;
 
+        var keys = found.Value.Attachments.Select(a => a.StorageKey).ToList();
         var deleted = found.Value.Delete(userId, timeProvider.GetUtcNow().UtcDateTime);
         if (deleted.IsFailure)
             return deleted.Error;
 
         await db.SaveChangesAsync(cancellationToken);
+        await storage.DeleteQuietlyAsync(keys, logger, cancellationToken);
         return Result.Success();
     }
 }
@@ -148,7 +226,9 @@ internal static class MessageQueries
         if (conversation is null || !conversation.CanRead(userId))
             return MessagingErrors.NotFound;
 
-        var message = await db.Messages.FirstOrDefaultAsync(m => m.Id == messageId && m.ConversationId == conversationId, cancellationToken);
+        var message = await db.Messages
+            .Include(m => m.Attachments)
+            .FirstOrDefaultAsync(m => m.Id == messageId && m.ConversationId == conversationId, cancellationToken);
         var leftAt = conversation.ParticipantOf(userId)!.LeftAt;
         if (message is null || leftAt is not null && message.SentAt > leftAt)
             return MessagingErrors.MessageNotFound;
