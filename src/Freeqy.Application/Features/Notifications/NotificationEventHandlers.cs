@@ -1,5 +1,6 @@
 using System.Globalization;
 using Freeqy.Application.Abstractions.Data;
+using Freeqy.Domain.Kanban;
 using Freeqy.Domain.Meetings;
 using Freeqy.Domain.Messaging;
 using Freeqy.Domain.Notifications;
@@ -41,7 +42,11 @@ public sealed class NotificationEventsHandler(
     INotificationHandler<MeetingCancelled>,
     INotificationHandler<MeetingReminderDue>,
     INotificationHandler<JoinRequestCreated>,
-    INotificationHandler<JoinRequestRejected>
+    INotificationHandler<JoinRequestRejected>,
+    INotificationHandler<TaskAssigned>,
+    INotificationHandler<TaskCommentPosted>,
+    INotificationHandler<TaskCommentEdited>,
+    INotificationHandler<TaskDueSoon>
 {
     // ---------- Teams ----------
 
@@ -383,6 +388,62 @@ public sealed class NotificationEventsHandler(
     {
         public NotificationContent Content(NotificationType type, string title, string body, Guid? actorId, Guid requestId) =>
             new(type, title, body, ActorId: actorId, TeamId: TeamId, ProjectId: ProjectId, OpeningId: Id, JoinRequestId: requestId);
+    }
+
+    // ---------- Tasks ----------
+
+    public ValueTask Handle(TaskAssigned e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        if (await TaskInfo(e.TaskId, ct) is not { } task)
+            return;
+
+        var actor = await NameOfUser(e.AssignedById, ct);
+        await dispatcher.SendAsync(e.UserIds, task.Content(
+            NotificationType.TaskAssigned, "Task assigned", $"{actor} assigned you to \"{task.Title}\" in {task.ProjectName}.", e.AssignedById), ct);
+    }, cancellationToken);
+
+    /// <summary>Mentioned members get a mention; the other assignees hear about the comment.</summary>
+    public ValueTask Handle(TaskCommentPosted e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        if (await TaskInfo(e.TaskId, ct) is not { } task)
+            return;
+
+        var author = await NameOfUser(e.AuthorId, ct);
+        await dispatcher.SendAsync(e.MentionedIds, Mentioned(task, author, e.AuthorId), ct);
+        await dispatcher.SendAsync(e.AssigneeIds.Except(e.MentionedIds), task.Content(
+            NotificationType.TaskCommented, "New comment", $"{author} commented on \"{task.Title}\" in {task.ProjectName}.", e.AuthorId), ct);
+    }, cancellationToken);
+
+    public ValueTask Handle(TaskCommentEdited e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        if (e.NewlyMentionedIds.Count == 0 || await TaskInfo(e.TaskId, ct) is not { } task)
+            return;
+
+        await dispatcher.SendAsync(e.NewlyMentionedIds, Mentioned(task, await NameOfUser(e.AuthorId, ct), e.AuthorId), ct);
+    }, cancellationToken);
+
+    public ValueTask Handle(TaskDueSoon e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        if (await TaskInfo(e.TaskId, ct) is not { } task)
+            return;
+
+        await dispatcher.SendAsync(e.AssigneeIds, task.Content(
+            NotificationType.TaskDueSoon, "Task due soon", $"\"{task.Title}\" in {task.ProjectName} is due {When(task.DueDate!.Value)}.", null), ct);
+    }, cancellationToken);
+
+    private static NotificationContent Mentioned(TaskInfoRow task, string author, Guid authorId) =>
+        task.Content(NotificationType.TaskMentioned, "You were mentioned", $"{author} mentioned you on \"{task.Title}\" in {task.ProjectName}.", authorId);
+
+    private async Task<TaskInfoRow?> TaskInfo(Guid taskId, CancellationToken ct)
+    {
+        var task = await db.TaskItems.Where(t => t.Id == taskId).Select(t => new { t.Title, t.ProjectId, t.DueDate }).FirstOrDefaultAsync(ct);
+        return task is null ? null : new TaskInfoRow(taskId, task.Title, task.ProjectId, await NameOfProject(task.ProjectId, ct), task.DueDate);
+    }
+
+    private sealed record TaskInfoRow(Guid Id, string Title, Guid ProjectId, string ProjectName, DateTime? DueDate)
+    {
+        public NotificationContent Content(NotificationType type, string title, string body, Guid? actorId) =>
+            new(type, title, body, ActorId: actorId, ProjectId: ProjectId, TaskId: Id);
     }
 
     // ---------- Helpers ----------

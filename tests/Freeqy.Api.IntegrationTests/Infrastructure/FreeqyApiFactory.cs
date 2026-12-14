@@ -135,6 +135,7 @@ public sealed class FreeqyApiFactory : WebApplicationFactory<Program>, IAsyncLif
         // Tests run the cleanup themselves, so the job can't delete rows a test is looking at
         builder.UseSetting("Notifications:CleanupEnabled", "false");
         builder.UseSetting("Meetings:RemindersEnabled", "false");
+        builder.UseSetting("Tasks:RemindersEnabled", "false");
 
         builder.ConfigureServices(services =>
         {

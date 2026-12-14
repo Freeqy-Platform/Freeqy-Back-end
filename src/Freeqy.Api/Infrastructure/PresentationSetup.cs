@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Freeqy.Api.Hubs;
+using Freeqy.Application.Features.Kanban;
 using Freeqy.Application.Behaviors;
 using Freeqy.Application.Features.Messaging;
 using Freeqy.Application.Features.Notifications;
@@ -42,6 +43,8 @@ public static class PresentationSetup
         services.AddSingleton<ChatConnections>();
         services.AddScoped<IChatNotifier, SignalRChatNotifier>();
         services.AddScoped<INotificationPusher, SignalRNotificationPusher>();
+        services.AddSingleton<BoardConnections>();
+        services.AddScoped<IBoardNotifier, SignalRBoardNotifier>();
 
         var allowedOrigins = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
         services.AddCors(options => options.AddDefaultPolicy(policy => policy

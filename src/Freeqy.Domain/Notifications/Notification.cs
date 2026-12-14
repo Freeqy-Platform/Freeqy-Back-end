@@ -47,7 +47,19 @@ public enum NotificationType
     JoinRequestAccepted = 20,
 
     /// <summary>To the applicant, rejected by a manager or because the opening filled, closed or its project/team was deleted.</summary>
-    JoinRequestRejected = 21
+    JoinRequestRejected = 21,
+
+    /// <summary>To users added to a task's assignees.</summary>
+    TaskAssigned = 22,
+
+    /// <summary>To a task's assignees when someone comments on it.</summary>
+    TaskCommented = 23,
+
+    /// <summary>To project members mentioned with @username in a task comment.</summary>
+    TaskMentioned = 24,
+
+    /// <summary>To the assignees of an open task, once, about a day before it is due.</summary>
+    TaskDueSoon = 25
 }
 
 public static class NotificationTypes
@@ -82,6 +94,7 @@ public sealed class Notification : Entity
     public Guid? MeetingId { get; private set; }
     public Guid? OpeningId { get; private set; }
     public Guid? JoinRequestId { get; private set; }
+    public Guid? TaskId { get; private set; }
 
     public string Title { get; private set; } = string.Empty;
     public string Body { get; private set; } = string.Empty;
@@ -111,6 +124,7 @@ public sealed class Notification : Entity
             MeetingId = content.MeetingId,
             OpeningId = content.OpeningId,
             JoinRequestId = content.JoinRequestId,
+            TaskId = content.TaskId,
             Title = Truncate(content.Title, TitleMaxLength),
             Body = Truncate(content.Body, BodyMaxLength),
             Count = 1,
@@ -160,7 +174,8 @@ public sealed record NotificationContent(
     Guid? InvitationId = null,
     Guid? MeetingId = null,
     Guid? OpeningId = null,
-    Guid? JoinRequestId = null);
+    Guid? JoinRequestId = null,
+    Guid? TaskId = null);
 
 /// <summary>A type the user turned off. No row means the type is on.</summary>
 public sealed class NotificationPreference : Entity

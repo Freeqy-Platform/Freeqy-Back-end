@@ -1,4 +1,5 @@
 using Freeqy.Domain.Catalog;
+using Freeqy.Domain.Kanban;
 using Freeqy.Domain.Meetings;
 using Freeqy.Domain.Messaging;
 using Freeqy.Domain.Notifications;
@@ -47,6 +48,13 @@ public interface IApplicationDbContext
     DbSet<Opening> Openings { get; }
     DbSet<OpeningSkill> OpeningSkills { get; }
     DbSet<JoinRequest> JoinRequests { get; }
+
+    DbSet<TaskItem> TaskItems { get; }
+    DbSet<TaskAssignee> TaskAssignees { get; }
+    DbSet<TaskItemLabel> TaskItemLabels { get; }
+    DbSet<TaskChecklistItem> TaskChecklistItems { get; }
+    DbSet<TaskLabel> TaskLabels { get; }
+    DbSet<TaskComment> TaskComments { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }
