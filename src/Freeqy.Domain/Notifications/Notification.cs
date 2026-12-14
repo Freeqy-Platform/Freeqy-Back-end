@@ -59,7 +59,22 @@ public enum NotificationType
     TaskMentioned = 24,
 
     /// <summary>To the assignees of an open task, once, about a day before it is due.</summary>
-    TaskDueSoon = 25
+    TaskDueSoon = 25,
+
+    /// <summary>To a registered user whose email was invited to supervise a project.</summary>
+    SupervisorInvitationReceived = 26,
+
+    /// <summary>To the project's managers when someone accepts to supervise it.</summary>
+    SupervisorJoined = 27,
+
+    /// <summary>To the supervisors and managers when a milestone is submitted for review.</summary>
+    MilestoneSubmitted = 28,
+
+    /// <summary>To the managers and supervisors when a milestone is approved or changes are requested.</summary>
+    MilestoneReviewed = 29,
+
+    /// <summary>To the managers, once, about a day before an unapproved milestone is due.</summary>
+    MilestoneDueSoon = 30
 }
 
 public static class NotificationTypes
@@ -68,7 +83,8 @@ public static class NotificationTypes
 
     /// <summary>Invitations wait for an answer, so they can't be turned off.</summary>
     public static bool CanBeDisabled(NotificationType type) =>
-        type is not (NotificationType.TeamInvitationReceived or NotificationType.ProjectInvitationReceived);
+        type is not (NotificationType.TeamInvitationReceived or NotificationType.ProjectInvitationReceived
+            or NotificationType.SupervisorInvitationReceived);
 }
 
 /// <summary>
@@ -95,6 +111,7 @@ public sealed class Notification : Entity
     public Guid? OpeningId { get; private set; }
     public Guid? JoinRequestId { get; private set; }
     public Guid? TaskId { get; private set; }
+    public Guid? MilestoneId { get; private set; }
 
     public string Title { get; private set; } = string.Empty;
     public string Body { get; private set; } = string.Empty;
@@ -125,6 +142,7 @@ public sealed class Notification : Entity
             OpeningId = content.OpeningId,
             JoinRequestId = content.JoinRequestId,
             TaskId = content.TaskId,
+            MilestoneId = content.MilestoneId,
             Title = Truncate(content.Title, TitleMaxLength),
             Body = Truncate(content.Body, BodyMaxLength),
             Count = 1,
@@ -175,7 +193,8 @@ public sealed record NotificationContent(
     Guid? MeetingId = null,
     Guid? OpeningId = null,
     Guid? JoinRequestId = null,
-    Guid? TaskId = null);
+    Guid? TaskId = null,
+    Guid? MilestoneId = null);
 
 /// <summary>A type the user turned off. No row means the type is on.</summary>
 public sealed class NotificationPreference : Entity

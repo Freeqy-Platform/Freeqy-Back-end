@@ -73,7 +73,8 @@ public sealed record ListTasksQuery(
     Guid? LabelId = null,
     string? Search = null,
     int Page = 1,
-    int PageSize = Paging.DefaultPageSize) : IQuery<PagedResponse<TaskCardResponse>>;
+    int PageSize = Paging.DefaultPageSize,
+    Guid? MilestoneId = null) : IQuery<PagedResponse<TaskCardResponse>>;
 
 internal sealed class ListTasksQueryValidator : AbstractValidator<ListTasksQuery>
 {
@@ -100,7 +101,7 @@ public sealed class ListTasksQueryHandler(IApplicationDbContext db, ICurrentUser
 
         var tasks = db.TaskItems
             .Where(t => t.ProjectId == query.ProjectId)
-            .Filter(query.Status, query.AssigneeId, query.LabelId, query.Search)
+            .Filter(query.Status, query.AssigneeId, query.LabelId, query.Search, query.MilestoneId)
             .OrderBy(t => t.Status).ThenBy(t => t.Position).ThenBy(t => t.CreatedAt);
 
         return await tasks.ToCardPageAsync(db, query.Page, query.PageSize, cancellationToken);
@@ -162,7 +163,7 @@ public sealed class GetTaskQueryHandler(IApplicationDbContext db, ICurrentUser c
 
 // ---------- Hub access ----------
 
-/// <summary>Whether <paramref name="UserId"/> may watch the project's board (any member). Used by the board hub.</summary>
+/// <summary>Whether <paramref name="UserId"/> may watch the project's board (members and supervisors). Used by the board hub.</summary>
 public sealed record CanViewBoardQuery(Guid ProjectId, Guid UserId) : IQuery<bool>;
 
 public sealed class CanViewBoardQueryHandler(IApplicationDbContext db) : IQueryHandler<CanViewBoardQuery, bool>
@@ -170,7 +171,7 @@ public sealed class CanViewBoardQueryHandler(IApplicationDbContext db) : IQueryH
     public async ValueTask<Result<bool>> Handle(CanViewBoardQuery query, CancellationToken cancellationToken)
     {
         var board = await db.LoadBoardAsync(query.ProjectId, query.UserId, cancellationToken);
-        return board is not null && board.Scope.IsMember(query.UserId);
+        return board is not null && board.Scope.CanRead(query.UserId);
     }
 }
 

@@ -24,6 +24,7 @@ internal sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
         builder.Property(p => p.Visibility).HasConversion<string>().HasMaxLength(16);
         builder.Property(p => p.Status).HasConversion<string>().HasMaxLength(16);
         builder.Property(p => p.OwnerType).HasConversion<string>().HasMaxLength(16);
+        builder.Property(p => p.Type).HasConversion<string>().HasMaxLength(16);
 
         builder.HasQueryFilter(p => p.DeletedAt == null);
 
@@ -35,10 +36,14 @@ internal sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
         builder.HasMany(p => p.Members).WithOne().HasForeignKey(m => m.ProjectId).OnDelete(DeleteBehavior.Cascade);
         builder.HasMany(p => p.Invitations).WithOne().HasForeignKey(i => i.ProjectId).OnDelete(DeleteBehavior.Cascade);
         builder.HasMany(p => p.Technologies).WithOne().HasForeignKey(t => t.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasMany(p => p.Supervisors).WithOne().HasForeignKey(s => s.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasMany(p => p.SupervisorInvitations).WithOne().HasForeignKey(i => i.ProjectId).OnDelete(DeleteBehavior.Cascade);
 
         builder.Navigation(p => p.Members).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(p => p.Invitations).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(p => p.Technologies).UsePropertyAccessMode(PropertyAccessMode.Field);
+        builder.Navigation(p => p.Supervisors).UsePropertyAccessMode(PropertyAccessMode.Field);
+        builder.Navigation(p => p.SupervisorInvitations).UsePropertyAccessMode(PropertyAccessMode.Field);
 
         builder.HasIndex(p => p.OwnerUserId);
         builder.HasIndex(p => p.OwnerTeamId);
@@ -91,5 +96,39 @@ internal sealed class ProjectTechnologyConfiguration : IEntityTypeConfiguration<
         // Catalog items are deactivated, never deleted
         builder.HasOne<Technology>().WithMany().HasForeignKey(t => t.TechnologyId).OnDelete(DeleteBehavior.NoAction);
         builder.HasIndex(t => t.TechnologyId);
+    }
+}
+
+internal sealed class ProjectSupervisorConfiguration : IEntityTypeConfiguration<ProjectSupervisor>
+{
+    public void Configure(EntityTypeBuilder<ProjectSupervisor> builder)
+    {
+        builder.ToTable("ProjectSupervisors");
+        builder.HasKey(s => s.Id);
+
+        builder.HasOne<User>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+        // SQL Server allows only one cascade path from Users
+        builder.HasOne<User>().WithMany().HasForeignKey(s => s.InvitedById).OnDelete(DeleteBehavior.NoAction);
+
+        builder.HasIndex(s => new { s.ProjectId, s.UserId }).IsUnique();
+        builder.HasIndex(s => s.UserId);
+    }
+}
+
+internal sealed class SupervisorInvitationConfiguration : IEntityTypeConfiguration<SupervisorInvitation>
+{
+    public void Configure(EntityTypeBuilder<SupervisorInvitation> builder)
+    {
+        builder.ToTable("SupervisorInvitations");
+        builder.HasKey(i => i.Id);
+
+        builder.Property(i => i.Email).HasMaxLength(SupervisorInvitation.EmailMaxLength).IsRequired();
+        builder.Property(i => i.NormalizedEmail).HasMaxLength(SupervisorInvitation.EmailMaxLength).IsRequired();
+        builder.Property(i => i.Status).HasConversion<string>().HasMaxLength(16);
+
+        builder.HasOne<User>().WithMany().HasForeignKey(i => i.InvitedById).OnDelete(DeleteBehavior.NoAction);
+
+        builder.HasIndex(i => new { i.NormalizedEmail, i.Status });
+        builder.HasIndex(i => new { i.ProjectId, i.Status });
     }
 }

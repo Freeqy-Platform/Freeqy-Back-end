@@ -24,7 +24,9 @@ public sealed record ProjectSummaryResponse(
     ProjectOwnerResponse Owner,
     CatalogRefResponse Category,
     int MemberCount,
-    ProjectRole? MyRole);
+    ProjectRole? MyRole,
+    ProjectType Type = ProjectType.Personal,
+    bool IsSupervisor = false);
 
 public sealed record ProjectMemberResponse(
     Guid UserId, string UserName, string FirstName, string LastName, string? PhotoUrl, ProjectRole Role, DateTime JoinedAt);
@@ -42,7 +44,13 @@ public sealed record ProjectDetailsResponse(
     DateOnly? EndDate,
     DateTime CreatedAt,
     ProjectRole? MyRole,
-    IReadOnlyList<ProjectMemberResponse> Members);
+    IReadOnlyList<ProjectMemberResponse> Members,
+    ProjectType Type,
+    bool IsSupervisor,
+    IReadOnlyList<ProjectSupervisorResponse> Supervisors);
+
+/// <summary>A project's supervisor. No email or phone, like every public profile.</summary>
+public sealed record ProjectSupervisorResponse(Guid UserId, string UserName, string FirstName, string LastName, string? PhotoUrl, DateTime JoinedAt);
 
 public sealed record ProjectInvitationResponse(
     Guid Id,
@@ -76,6 +84,7 @@ internal static class ProjectQueries
         var project = await db.Projects
             .Include(p => p.Members)
             .Include(p => p.Technologies)
+            .Include(p => p.Supervisors)
             .FirstOrDefaultAsync(p => p.Id == projectId, cancellationToken);
         if (project is null)
             return null;
@@ -130,6 +139,7 @@ internal static class ProjectQueries
             p.Visibility == ProjectVisibility.Public ||
             userId != null && (
                 p.Members.Any(m => m.UserId == userId) ||
+                p.Supervisors.Any(s => s.UserId == userId) ||
                 db.TeamMembers.Any(tm => tm.TeamId == p.OwnerTeamId && tm.UserId == userId &&
                                          (tm.Role == TeamRole.Owner || tm.Role == TeamRole.Admin))));
 
@@ -160,7 +170,9 @@ internal static class ProjectQueries
             db.TeamMembers.Any(tm => tm.TeamId == p.OwnerTeamId && tm.UserId == userId &&
                                      (tm.Role == TeamRole.Owner || tm.Role == TeamRole.Admin))
                 ? ProjectRole.Owner
-                : p.Members.Where(m => m.UserId == userId).Select(m => (ProjectRole?)m.Role).FirstOrDefault()));
+                : p.Members.Where(m => m.UserId == userId).Select(m => (ProjectRole?)m.Role).FirstOrDefault(),
+            p.Type,
+            p.Supervisors.Any(s => s.UserId == userId)));
 
     public static async Task<IReadOnlyList<ProjectMemberResponse>> MembersAsync(
         this IApplicationDbContext db, Guid projectId, CancellationToken cancellationToken) =>
@@ -171,6 +183,15 @@ internal static class ProjectQueries
             .OrderBy(x => x.m.Role == ProjectRole.Owner ? 0 : x.m.Role == ProjectRole.Lead ? 1 : 2)
             .ThenBy(x => x.m.JoinedAt)
             .Select(x => new ProjectMemberResponse(x.u.Id, x.u.UserName!, x.u.FirstName, x.u.LastName, x.u.PhotoUrl, x.m.Role, x.m.JoinedAt))
+            .ToListAsync(cancellationToken);
+
+    public static async Task<IReadOnlyList<ProjectSupervisorResponse>> SupervisorsAsync(
+        this IApplicationDbContext db, Guid projectId, CancellationToken cancellationToken) =>
+        await db.ProjectSupervisors
+            .Where(s => s.ProjectId == projectId)
+            .Join(db.Users, s => s.UserId, u => u.Id, (s, u) => new { s, u })
+            .OrderBy(x => x.s.JoinedAt)
+            .Select(x => new ProjectSupervisorResponse(x.u.Id, x.u.UserName!, x.u.FirstName, x.u.LastName, x.u.PhotoUrl, x.s.JoinedAt))
             .ToListAsync(cancellationToken);
 
     /// <summary>Invitations as the API shows them, with project and user names filled in.</summary>
@@ -195,6 +216,7 @@ internal static class ProjectRules
             .OverridePropertyName("Name");
         validator.RuleFor(x => details(x).Description).MaximumLength(Project.DescriptionMaxLength).OverridePropertyName("Description");
         validator.RuleFor(x => details(x).Visibility).IsInEnum().OverridePropertyName("Visibility");
+        validator.RuleFor(x => details(x).Type).IsInEnum().OverridePropertyName("Type");
         validator.RuleFor(x => details(x).CategoryId).NotEmpty().OverridePropertyName("CategoryId");
         validator.RuleFor(x => details(x).TechnologyIds)
             .Must(ids => ids.Count <= Project.MaxTechnologies)

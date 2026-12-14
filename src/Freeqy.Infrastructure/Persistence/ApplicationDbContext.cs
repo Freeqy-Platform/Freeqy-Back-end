@@ -2,6 +2,7 @@ using Freeqy.Application.Abstractions.Data;
 using Freeqy.Domain.Catalog;
 using Freeqy.Domain.Kanban;
 using Freeqy.Domain.Meetings;
+using Freeqy.Domain.Milestones;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Messaging;
 using Freeqy.Domain.Notifications;
@@ -34,6 +35,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
     public DbSet<ProjectInvitation> ProjectInvitations => Set<ProjectInvitation>();
     public DbSet<ProjectTechnology> ProjectTechnologies => Set<ProjectTechnology>();
+    public DbSet<ProjectSupervisor> ProjectSupervisors => Set<ProjectSupervisor>();
+    public DbSet<SupervisorInvitation> SupervisorInvitations => Set<SupervisorInvitation>();
 
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<ConversationParticipant> ConversationParticipants => Set<ConversationParticipant>();
@@ -55,6 +58,10 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<TaskChecklistItem> TaskChecklistItems => Set<TaskChecklistItem>();
     public DbSet<TaskLabel> TaskLabels => Set<TaskLabel>();
     public DbSet<TaskComment> TaskComments => Set<TaskComment>();
+
+    public DbSet<Milestone> Milestones => Set<Milestone>();
+    public DbSet<MilestoneDeliverable> MilestoneDeliverables => Set<MilestoneDeliverable>();
+    public DbSet<MilestoneComment> MilestoneComments => Set<MilestoneComment>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

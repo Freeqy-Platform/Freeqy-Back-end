@@ -91,6 +91,18 @@ internal sealed class EmailService(IEmailSender sender, IOptions<AppUrlOptions> 
         return SendTemplateAsync(user, "reset-password", "Reset your Freeqy password", link, cancellationToken);
     }
 
+    public async Task SendSupervisorInvitationAsync(
+        string email, string inviterName, string projectName, Guid invitationId, CancellationToken cancellationToken = default)
+    {
+        var link = $"{FrontendUrl}/supervisor-invitations/{invitationId}";
+        var html = (await File.ReadAllTextAsync(Path.Combine(TemplatesPath, "supervisor-invitation.html"), cancellationToken))
+            .Replace("{{inviter}}", WebUtility.HtmlEncode(inviterName))
+            .Replace("{{project}}", WebUtility.HtmlEncode(projectName))
+            .Replace("{{action_url}}", WebUtility.HtmlEncode(link));
+
+        await sender.SendAsync(email, $"You're invited to supervise {projectName} on Freeqy", html, cancellationToken);
+    }
+
     private string FrontendUrl => appUrls.Value.FrontendUrl.TrimEnd('/');
 
     private async Task SendTemplateAsync(User user, string template, string subject, string link, CancellationToken cancellationToken)

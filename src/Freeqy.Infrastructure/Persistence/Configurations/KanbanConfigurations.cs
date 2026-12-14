@@ -1,4 +1,5 @@
 using Freeqy.Domain.Kanban;
+using Freeqy.Domain.Milestones;
 using Freeqy.Domain.Projects;
 using Freeqy.Domain.Users;
 using Microsoft.EntityFrameworkCore;
@@ -29,6 +30,9 @@ internal sealed class TaskItemConfiguration : IEntityTypeConfiguration<TaskItem>
         // Projects are soft-deleted (their board just becomes unreachable); users aren't hard-deleted while they created tasks
         builder.HasOne<Project>().WithMany().HasForeignKey(t => t.ProjectId).OnDelete(DeleteBehavior.NoAction);
         builder.HasOne<User>().WithMany().HasForeignKey(t => t.CreatedById).OnDelete(DeleteBehavior.NoAction);
+        // Deleting a milestone unlinks its tasks
+        builder.HasOne<Milestone>().WithMany().HasForeignKey(t => t.MilestoneId).OnDelete(DeleteBehavior.SetNull);
+        builder.HasIndex(t => t.MilestoneId);
 
         builder.HasMany(t => t.Assignees).WithOne().HasForeignKey(a => a.TaskId).OnDelete(DeleteBehavior.Cascade);
         builder.HasMany(t => t.Labels).WithOne().HasForeignKey(l => l.TaskId).OnDelete(DeleteBehavior.Cascade);

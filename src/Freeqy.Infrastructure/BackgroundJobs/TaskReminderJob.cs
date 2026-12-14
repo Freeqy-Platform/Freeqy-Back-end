@@ -1,4 +1,5 @@
 using Freeqy.Application.Features.Kanban;
+using Freeqy.Application.Features.Milestones;
 using Mediator;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -9,7 +10,8 @@ namespace Freeqy.Infrastructure.BackgroundJobs;
 
 /// <summary>
 /// Every <see cref="TaskOptions.ReminderIntervalMinutes"/>, sends the reminders of open tasks due within
-/// <see cref="TaskOptions.ReminderHoursBefore"/> (see <see cref="SendTaskRemindersCommand"/>).
+/// <see cref="TaskOptions.ReminderHoursBefore"/> (see <see cref="SendTaskRemindersCommand"/>), and the same for
+/// unapproved milestones (<see cref="SendMilestoneRemindersCommand"/>).
 /// </summary>
 internal sealed class TaskReminderJob(
     IServiceScopeFactory scopeFactory,
@@ -35,6 +37,10 @@ internal sealed class TaskReminderJob(
 
                 if (sent.IsSuccess && sent.Value > 0)
                     logger.LogInformation("Sent due-date reminders for {Count} tasks", sent.Value);
+
+                var milestones = await sender.Send(new SendMilestoneRemindersCommand(), stoppingToken);
+                if (milestones.IsSuccess && milestones.Value > 0)
+                    logger.LogInformation("Sent due-date reminders for {Count} milestones", milestones.Value);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

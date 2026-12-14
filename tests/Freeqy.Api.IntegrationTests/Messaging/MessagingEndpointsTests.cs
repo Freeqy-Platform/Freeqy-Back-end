@@ -278,12 +278,12 @@ internal sealed class MessagingScenario(FreeqyApiFactory factory)
 
     private static string Unique(string prefix) => $"{prefix} {Guid.NewGuid().ToString("N")[..8]}";
 
-    public async Task<Guid> CreateProject(TestAccount owner, string visibility = "Public", Guid? teamId = null)
+    public async Task<Guid> CreateProject(TestAccount owner, string visibility = "Public", Guid? teamId = null, string type = "Personal")
     {
         var admin = await factory.CreateAdminClientAsync();
         var categoryId = (await (await admin.PostJsonAsync("/api/v1/catalog/categories", new { name = Unique("Category") })).ReadAsync<IdResponse>()).Id;
         var response = await owner.Client.PostJsonAsync("/api/v1/projects",
-            new { name = Unique("Project"), visibility, categoryId, technologyIds = Array.Empty<Guid>(), teamId });
+            new { name = Unique("Project"), visibility, categoryId, technologyIds = Array.Empty<Guid>(), teamId, type });
         return (await response.ReadAsync<IdResponse>()).Id;
     }
 

@@ -41,10 +41,12 @@ public sealed class GetProjectQueryHandler(IApplicationDbContext db, ICurrentUse
             .ToListAsync(cancellationToken);
 
         var members = await db.MembersAsync(query.ProjectId, cancellationToken);
+        var supervisors = await db.SupervisorsAsync(query.ProjectId, cancellationToken);
 
         return new ProjectDetailsResponse(
             summary.Id, summary.Name, summary.Description, summary.Visibility, summary.Status, summary.Owner, summary.Category,
-            technologies, extra.StartDate, extra.EndDate, extra.CreatedAt, summary.MyRole, members);
+            technologies, extra.StartDate, extra.EndDate, extra.CreatedAt, summary.MyRole, members,
+            summary.Type, summary.IsSupervisor, supervisors);
     }
 }
 
@@ -69,7 +71,8 @@ public sealed record ListProjectsQuery(
     bool Mine = false,
     SearchSort? Sort = null,
     int Page = 1,
-    int PageSize = Paging.DefaultPageSize) : IQuery<PagedResponse<ProjectSummaryResponse>>;
+    int PageSize = Paging.DefaultPageSize,
+    ProjectType? Type = null) : IQuery<PagedResponse<ProjectSummaryResponse>>;
 
 internal sealed class ListProjectsQueryValidator : AbstractValidator<ListProjectsQuery>
 {
@@ -77,6 +80,7 @@ internal sealed class ListProjectsQueryValidator : AbstractValidator<ListProject
     {
         RuleFor(x => x.Search).MaximumLength(Project.NameMaxLength);
         RuleFor(x => x.Status).IsInEnum();
+        RuleFor(x => x.Type).IsInEnum();
         RuleFor(x => x.Sort).IsInEnum();
         RuleFor(x => x.University).MaximumLength(200);
         RuleFor(x => x.TechnologyIds)
@@ -107,6 +111,9 @@ public sealed class ListProjectsQueryHandler(
 
         if (query.Status is { } status)
             projects = projects.Where(p => p.Status == status);
+
+        if (query.Type is { } type)
+            projects = projects.Where(p => p.Type == type);
 
         if (query.CategoryId is { } categoryId)
             projects = projects.Where(p => p.CategoryId == categoryId);

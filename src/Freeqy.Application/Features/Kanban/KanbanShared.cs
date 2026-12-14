@@ -23,6 +23,7 @@ public sealed record TaskCardResponse(
     TaskPriority Priority,
     DateTime? DueDate,
     int Position,
+    Guid? MilestoneId,
     IReadOnlyList<TaskUserResponse> Assignees,
     IReadOnlyList<TaskLabelResponse> Labels,
     int ChecklistTotal,
@@ -41,6 +42,7 @@ public sealed record TaskDetailsResponse(
     TaskPriority Priority,
     DateTime? DueDate,
     int Position,
+    Guid? MilestoneId,
     TaskUserResponse CreatedBy,
     IReadOnlyList<TaskUserResponse> Assignees,
     IReadOnlyList<TaskLabelResponse> Labels,
@@ -122,11 +124,11 @@ internal static class TaskInputs
 internal sealed record BoardHost(BoardScope Scope)
 {
     /// <summary>
-    /// Members pass. Outsiders get 403 for public projects and <paramref name="notFound"/> for private ones,
-    /// which never reveal that they exist.
+    /// Members and supervisors pass. Outsiders get 403 for public projects and <paramref name="notFound"/> for private
+    /// ones, which never reveal that they exist.
     /// </summary>
     public Error? Guard(Guid userId, Error notFound) =>
-        Scope.IsMember(userId) ? null : Scope.IsPublic ? TaskErrors.NotAllowed : notFound;
+        Scope.CanRead(userId) ? null : Scope.IsPublic ? TaskErrors.NotAllowed : notFound;
 }
 
 internal static class KanbanQueries
@@ -235,6 +237,7 @@ internal static class KanbanQueries
                 t.Priority,
                 AsUtc(t.DueDate),
                 t.Position,
+                t.MilestoneId,
                 assigneesOf[id].OrderBy(u => u.FirstName).ThenBy(u => u.LastName).ToList(),
                 labelsOf[id].OrderBy(l => l.Name).ToList(),
                 checklist?.Total ?? 0,
@@ -260,6 +263,7 @@ internal static class KanbanQueries
             task.Priority,
             AsUtc(task.DueDate),
             task.Position,
+            task.MilestoneId,
             createdBy,
             card.Assignees,
             card.Labels,
@@ -273,8 +277,10 @@ internal static class KanbanQueries
 
     /// <summary>Tasks matching the list filters. <paramref name="search"/> is a contains match on the title.</summary>
     public static IQueryable<TaskItem> Filter(
-        this IQueryable<TaskItem> tasks, TaskItemStatus? status, Guid? assigneeId, Guid? labelId, string? search)
+        this IQueryable<TaskItem> tasks, TaskItemStatus? status, Guid? assigneeId, Guid? labelId, string? search, Guid? milestoneId = null)
     {
+        if (milestoneId is { } m)
+            tasks = tasks.Where(t => t.MilestoneId == m);
         if (status is { } s)
             tasks = tasks.Where(t => t.Status == s);
         if (assigneeId is { } a)

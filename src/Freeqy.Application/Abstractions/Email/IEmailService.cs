@@ -10,4 +10,7 @@ public interface IEmailService
 {
     Task SendEmailConfirmationAsync(User user, string code, CancellationToken cancellationToken = default);
     Task SendPasswordResetAsync(User user, string code, CancellationToken cancellationToken = default);
+
+    /// <summary>To an email that may not have an account yet; the link opens the invitation in the app.</summary>
+    Task SendSupervisorInvitationAsync(string email, string inviterName, string projectName, Guid invitationId, CancellationToken cancellationToken = default);
 }

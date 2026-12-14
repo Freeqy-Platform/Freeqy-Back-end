@@ -1,18 +1,36 @@
 # Handoff: Phase 2 in progress
 
-> Last updated 2026-12-14 (Phase 2.3 Tasks and Kanban). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
+> Last updated 2026-12-14 (Phase 2.4 Milestones, graduation projects, Supervisor). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
 
 ## Where things stand
 
-- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications), PR #39 (Meetings), PR #40 (Phase 1 cleanup), PR #41 (Phase 2.1 Openings and Join Requests) and PR #42 (Phase 2.2 Discovery and Matching). Phase 2.3 (Tasks and Kanban) is in its own PR. Keep working on the same branch and open a new PR per change.
+- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications), PR #39 (Meetings), PR #40 (Phase 1 cleanup), PR #41 (Phase 2.1 Openings and Join Requests), PR #42 (Phase 2.2 Discovery and Matching) and PR #43 (Phase 2.3 Tasks and Kanban). Phase 2.4 is on `feat/phase-2.4-milestones` with its own PR. Open a new branch and PR per phase.
 - **Phase 0 (hardening the legacy API): done.** Commits `433f6d9` and `aa8e261`.
 - **Phase 1 (Clean Architecture): done.** Every module is ported and merged (Meetings, the last one, in PR #39). The cleanup removed the legacy project.
   - New solution under `src/` (Domain, Application, Infrastructure, Api) and `tests/` (Architecture, Application.UnitTests, Api.IntegrationTests), on .NET 10.
   - The legacy `Freeqy-APIs/` and `Freeqy-APIs.Tests/` projects (net9) are deleted. The solution is now `Freeqy.sln` (only `src/` and `tests/`). The Dockerfile is `src/Freeqy.Api/Dockerfile` (build context: repo root); `compose.yaml` stays at the root so it keeps reading `.env`, and now runs the new API. CI uses only the .NET 10 SDK and also builds the Docker image.
 - **Phase 2.1 (Openings and Join Requests): done** (merged in PR #41).
 - **Phase 2.2 (Discovery and Matching): done** (merged in PR #42).
-- **Phase 2.3 (Tasks and Kanban): built**, see below. Next is 2.4 (Milestones, graduation projects, Supervisor).
-- All tests pass: 5 architecture, 154 unit, 119 integration (Testcontainers SQL Server 2022 + Full-Text Search, needs Docker running).
+- **Phase 2.3 (Tasks and Kanban): done** (merged in PR #43).
+- **Phase 2.4 (Milestones, graduation projects, Supervisor): built**, see below. Next is 2.5 (Resources and Files).
+- All tests pass: 5 architecture, 164 unit, 126 integration (Testcontainers SQL Server 2022 + Full-Text Search, needs Docker running).
+
+### Milestones, graduation projects, Supervisor (what was built, Phase 2.4)
+
+- `ProjectType` (`Personal`/`Graduation`/`Freelance`, stored as text) on `Project`: set on create (default `Personal`), optional on update (`null` keeps it), shown in summaries and details, `?type=` filter on `GET /api/v1/projects`. Creating a `Graduation` project adds the 7 template milestones (Proposal, SRS, Design, Implementation, Documentation, Demo, Defense; no dates). Switching to Graduation later adds nothing.
+- Supervisors (`Project` partial in `Freeqy.Domain/Projects/ProjectSupervisors.cs`): `ProjectSupervisor` (table `ProjectSupervisors`) and `SupervisorInvitation` (keyed by `NormalizedEmail`, upper-case like Identity, 14 days). Not members: `ProjectActor.IsSupervisor` with `Role` null, so they don't count toward the 30 members and get no chat, meetings or openings. `IsVisibleTo`/`VisibleTo` let them see private projects. Max 2, pending invitations included. Accepting needs the invited email confirmed on the account (an invitation for another email reads as 404) and refuses members (`Project.AlreadyMember`).
+- Invitation email: `IEmailService.SendSupervisorInvitationAsync`, template `supervisor-invitation.html`, link `{App:FrontendUrl}/supervisor-invitations/{invitationId}` (the front end signs in or signs up, then calls accept). Registered and confirmed emails also get a `SupervisorInvitationReceived` notification (can't be turned off). Failures are logged.
+- `BoardScope` now carries `Supervisors`; `CanRead` = members or supervisors, used by `BoardHost.Guard`, `CanViewBoard` (so supervisors join `/hubs/board`) and milestones. `CanChange` stays members only, so supervisors never edit tasks. `SupervisorRemoved` takes them out of the board group.
+- Domain (`Freeqy.Domain.Milestones`): `Milestone` (hard delete; `Position`; `DueDate` as `DateOnly`; up to 10 `MilestoneDeliverable` links, http/https only), `MilestoneComment`. Status: `Planned` → `InProgress` → `Submitted` → `Approved` or `ChangesRequested` (comment required, also saved as a comment) → `Submitted` again; managers `Reopen` a Submitted/Approved one to `InProgress`. Managers create/edit/delete/start/submit/reopen; supervisors and managers review; members and supervisors read and comment; the author or a manager deletes a comment. Archived/Completed projects are read-only. 30 per project.
+- `TaskItem.MilestoneId` (FK `SET NULL`, so deleting a milestone unlinks its tasks): `PUT /api/v1/tasks/{taskId}/milestone` (`milestoneId` null unlinks; must be the same project, `Milestone.NotInProject`), `?milestoneId=` filter on `GET projects/{projectId}/tasks`, `MilestoneId` on cards and details. Milestones show `TaskCount` and `DoneTaskCount`.
+- `MilestonesController` at `/api/v1` (`[Authorize]`; public outsiders 403, private outsiders 404):
+  - `GET/POST projects/{projectId}/milestones`, `GET/PUT/DELETE milestones/{milestoneId}` (PUT with `deliverables` null keeps them), `POST milestones/{milestoneId}/status` (`action`: `Start`/`Submit`/`Reopen`), `POST milestones/{milestoneId}/review` (`approve`, `comment`).
+  - Comments: `GET/POST milestones/{milestoneId}/comments`, `DELETE milestones/{milestoneId}/comments/{commentId}`.
+  - Supervisors: `GET projects/{projectId}/supervisors` (anyone who sees the project; pending invitations with emails for managers only), `POST projects/{projectId}/supervisors/invitations` (`email`), `DELETE projects/{projectId}/supervisors/invitations/{invitationId}`, `DELETE projects/{projectId}/supervisors/{userId}` (managers remove; a supervisor passes their own id to leave).
+  - Invitee: `GET supervisor-invitations/mine`, `POST supervisor-invitations/{invitationId}/accept|decline`.
+- Notifications: `SupervisorJoined` (managers), `MilestoneSubmitted` (supervisors and managers), `MilestoneReviewed` (managers and supervisors), `MilestoneDueSoon` (managers, once, `Tasks:ReminderHoursBefore` before the end of the due date; sent by `TaskReminderJob`, which now also runs `SendMilestoneRemindersCommand`; moving the date re-arms it). `Notification` has a new `MilestoneId`. Handled by `MilestoneNotificationsHandler`.
+- Migration `InitialCreate` regenerated (new tables `Milestones`, `MilestoneDeliverables`, `MilestoneComments`, `ProjectSupervisors`, `SupervisorInvitations`; `Projects.Type`, `Tasks.MilestoneId`, `Notifications.MilestoneId`).
+- Known gaps: no milestone reordering endpoint (template order and creation order only); no supervisor invitation reminder emails; an unconfirmed account can't sign in, so the `Project.EmailNotConfirmed` check only guards other sign-in paths.
 
 ### Tasks and Kanban (what was built, Phase 2.3)
 
@@ -31,7 +49,7 @@
 - Realtime: `BoardHub` at `/hubs/board`. Clients call `JoinBoard(projectId)` (members only, else `HubException`) and `LeaveBoard`. Events: `TaskUpserted(card)`, `TaskMoved(projectId, taskId, status, position)`, `TaskDeleted`, `TaskCommentsChanged`, `LabelsChanged`, and `RemovedFromBoard` to a user who left. `BoardRealtimeHandler` pushes after save (best effort).
 - Membership sync (`KanbanMembershipHandler`): `ProjectMemberLeft`, `TeamMemberLeft` and `TeamMemberRoleChanged` unassign people who are no longer project members and take them out of the board group.
 - `DomainEventsInterceptor` now also publishes events of hard-deleted entities (taken in `SavingChanges`, since they are detached after saving; dropped if the save fails). Used by `TaskCommentDeleted`.
-- Known gaps: no Milestone link yet (2.4); no attachments (2.5); no activity entries (2.6); no per-item checklist reordering; board positions can tie under concurrent creates (ties break by `CreatedAt`, and the next move renumbers).
+- Known gaps: no attachments (2.5); no activity entries (2.6); no per-item checklist reordering; board positions can tie under concurrent creates (ties break by `CreatedAt`, and the next move renumbers).
 
 ### Discovery and Matching (what was built, Phase 2.2)
 
@@ -128,7 +146,7 @@
 - `InvitationStatus` moved to `Freeqy.Domain.Common` (shared by team and project invitations).
 - Domain events `ProjectInvitationCreated`, `ProjectMemberJoined`, `ProjectMovedToTeam` feed the Notifications module. Users also join through Openings (2.1).
 - Known gap: a public project owned by a private team shows the team's name and id in `owner`.
-- Not built: project images/showcase (Phase 3), Supervisor (2.4), legacy timeline/history endpoints (dropped with `UserProjectHistory`).
+- Not built: project images/showcase (Phase 3), legacy timeline/history endpoints (dropped with `UserProjectHistory`).
 
 ### Teams (what was built)
 
@@ -140,6 +158,15 @@
 - Domain events `TeamInvitationCreated` and `TeamMemberJoined` feed the Notifications module.
 - Deleting a team soft-deletes it and hard-deletes its members and invitations. It is refused (409 `Team.HasProjects`) while the team owns live projects.
 - Not built: team avatar/banner (can reuse `IFileStorage`). Join requests are in the Openings module (2.1).
+
+## Decisions for Milestones, graduation projects, Supervisor (Phase 2.4, answered 2026-12-14)
+
+1. Supervisor: project managers invite by email, even when nobody has registered that email yet. The email carries a link; the person signs up (or in) with that email, confirms it, and accepts. A supervisor reads everything in the project (even a private one), comments on milestones and approves them, but never edits tasks.
+2. `ProjectType`: `Graduation` / `Personal` / `Freelance`, chosen at creation (default `Personal`) and changeable later by managers. Creating a `Graduation` project adds 7 template milestones (Proposal, SRS, Design, Implementation, Documentation, Demo, Defense) without dates; managers edit or delete them. Switching to `Graduation` later doesn't add the template.
+3. Milestone approval: `Planned` → `InProgress` → `Submitted` → `Approved` or `ChangesRequested` (with a comment). Supervisors and project managers can both approve or request changes.
+4. Workflow: Phase 2.3 (PR #43) was merged first; 2.4 is on a new branch, `feat/phase-2.4-milestones`, with its own PR.
+
+Smaller choices made while building (not asked): supervisors aren't project members (they don't count toward the 30-member limit and don't join chat, meetings or openings); at most 2 supervisors (plus pending invitations) per project; invitations expire after 14 days and are accepted in-app by a signed-in user whose confirmed email matches; supervisors can leave and managers can remove them; deliverables are links (up to 10 per milestone); 30 milestones per project; tasks can be linked to one milestone; Archived/Completed projects make milestones read-only.
 
 ## Decisions for Tasks and Kanban (Phase 2.3, answered 2026-12-14)
 
@@ -259,11 +286,11 @@ Team roles (from the roadmap): `Owner`, `Admin`, `Member`.
 1. ~~2.1 Openings and Join Requests~~
 2. ~~2.2 Discovery and Matching~~
 3. ~~2.3 Tasks and Kanban~~
-4. 2.4 Milestones, graduation projects, Supervisor
+4. ~~2.4 Milestones, graduation projects, Supervisor~~
 5. 2.5 Resources and Files
 6. 2.6 Activity Log
 
-**Next:** 2.4 Milestones, graduation projects, Supervisor (the Task ↔ Milestone link lands there too). Ask the owner the open questions for it first.
+**Next:** 2.5 Resources and Files (links and Cloudinary uploads, attachments on messages and tasks). Ask the owner the open questions for it first.
 
 
 ## Conventions in the new code
