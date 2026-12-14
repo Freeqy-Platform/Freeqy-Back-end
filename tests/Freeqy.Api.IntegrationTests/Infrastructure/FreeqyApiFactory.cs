@@ -153,9 +153,14 @@ public sealed class FreeqyApiFactory : WebApplicationFactory<Program>, IAsyncLif
     public InMemoryFileStorage Files { get; } = new();
 }
 
-/// <summary>Stands in for Cloudinary: keeps uploads in memory so tests can check what was stored and deleted.</summary>
+/// <summary>
+/// Stands in for Cloudinary: keeps uploads in memory so tests can check what was stored and deleted. Private files get
+/// "raw:" keys (like Cloudinary's) and fake signed links that carry the key.
+/// </summary>
 public sealed class InMemoryFileStorage : IFileStorage
 {
+    public const string DownloadBase = "https://files.test/download/";
+
     private readonly ConcurrentDictionary<string, byte[]> _files = new();
 
     public async Task<StoredFile> UploadImageAsync(FileUpload file, string folder, CancellationToken cancellationToken = default)
@@ -174,7 +179,29 @@ public sealed class InMemoryFileStorage : IFileStorage
         return Task.CompletedTask;
     }
 
+    public async Task<string> UploadPrivateFileAsync(FileUpload file, string fileName, string folder, CancellationToken cancellationToken = default)
+    {
+        using var buffer = new MemoryStream();
+        await file.Content.CopyToAsync(buffer, cancellationToken);
+
+        var key = $"raw:{folder}/{Guid.NewGuid():N}{Path.GetExtension(fileName)}";
+        _files[key] = buffer.ToArray();
+        return key;
+    }
+
+    public string GetDownloadUrl(string key, string fileName, DateTimeOffset expiresAt) =>
+        $"{DownloadBase}{Uri.EscapeDataString(key)}?name={Uri.EscapeDataString(fileName)}&expires={expiresAt.ToUnixTimeSeconds()}";
+
+    /// <summary>The key a download link from <see cref="GetDownloadUrl"/> points at.</summary>
+    public static string KeyOf(string downloadUrl) =>
+        Uri.UnescapeDataString(downloadUrl[DownloadBase.Length..downloadUrl.IndexOf('?')]);
+
     public bool Exists(string key) => _files.ContainsKey(key);
+
+    /// <summary>Stored files right now. Tests in the collection run one at a time, so before/after counts are reliable.</summary>
+    public int Count => _files.Count;
+
+    public byte[] Read(string key) => _files[key];
 }
 
 [CollectionDefinition(Name)]

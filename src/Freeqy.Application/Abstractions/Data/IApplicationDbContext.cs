@@ -1,4 +1,5 @@
 using Freeqy.Domain.Catalog;
+using Freeqy.Domain.Files;
 using Freeqy.Domain.Kanban;
 using Freeqy.Domain.Meetings;
 using Freeqy.Domain.Milestones;
@@ -62,6 +63,10 @@ public interface IApplicationDbContext
     DbSet<Milestone> Milestones { get; }
     DbSet<MilestoneDeliverable> MilestoneDeliverables { get; }
     DbSet<MilestoneComment> MilestoneComments { get; }
+
+    DbSet<ProjectResource> ProjectResources { get; }
+    DbSet<TaskAttachment> TaskAttachments { get; }
+    DbSet<MessageAttachment> MessageAttachments { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

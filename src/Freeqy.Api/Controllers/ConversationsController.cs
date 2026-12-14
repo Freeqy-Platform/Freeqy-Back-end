@@ -1,6 +1,8 @@
 using Freeqy.Api.Infrastructure;
 using Freeqy.Application.Abstractions.Data;
+using Freeqy.Application.Abstractions.Storage;
 using Freeqy.Application.Features.Messaging;
+using Freeqy.Domain.Files;
 using Freeqy.Domain.Messaging;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
@@ -53,13 +55,44 @@ public sealed class ConversationsController(ISender sender) : ApiController
         Match(await sender.Send(new SendMessageCommand(conversationId, request.Content), cancellationToken),
             message => StatusCode(StatusCodes.Status201Created, message));
 
+    /// <summary>
+    /// A message with 1 to 5 files (multipart: files, optional content). Same file rules as project resources; files in
+    /// a project's channels count toward the project's 250 MB, others toward the sender's 250 MB.
+    /// </summary>
+    [HttpPost("{conversationId:guid}/messages/files")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(Message.MaxAttachments * FileLimits.MaxFileBytes + 256 * 1024)]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status201Created)]
+    public async Task<IActionResult> SendWithFiles(
+        Guid conversationId, [FromForm] string? content, [FromForm] List<IFormFile> files, CancellationToken cancellationToken)
+    {
+        var streams = new List<Stream>();
+        try
+        {
+            var uploads = files.Select(f =>
+            {
+                var stream = f.OpenReadStream();
+                streams.Add(stream);
+                return new FileUpload(stream, f.FileName, f.ContentType, f.Length);
+            }).ToList();
+
+            return Match(await sender.Send(new SendMessageWithFilesCommand(conversationId, content, uploads), cancellationToken),
+                message => StatusCode(StatusCodes.Status201Created, message));
+        }
+        finally
+        {
+            foreach (var stream in streams)
+                await stream.DisposeAsync();
+        }
+    }
+
     /// <summary>Author only, within 15 minutes.</summary>
     [HttpPut("{conversationId:guid}/messages/{messageId:guid}")]
     [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Edit(Guid conversationId, Guid messageId, MessageRequest request, CancellationToken cancellationToken) =>
         Match(await sender.Send(new EditMessageCommand(conversationId, messageId, request.Content), cancellationToken), Ok);
 
-    /// <summary>Author only, within 15 minutes. The message stays as a "deleted" placeholder.</summary>
+    /// <summary>Author only, within 15 minutes. The message stays as a "deleted" placeholder; its files are deleted.</summary>
     [HttpDelete("{conversationId:guid}/messages/{messageId:guid}")]
     public async Task<IActionResult> Delete(Guid conversationId, Guid messageId, CancellationToken cancellationToken) =>
         Match(await sender.Send(new DeleteMessageCommand(conversationId, messageId), cancellationToken), NoContent);

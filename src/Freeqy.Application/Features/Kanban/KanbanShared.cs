@@ -29,6 +29,7 @@ public sealed record TaskCardResponse(
     int ChecklistTotal,
     int ChecklistDone,
     int CommentCount,
+    int AttachmentCount,
     DateTime? CompletedAt,
     DateTime CreatedAt);
 
@@ -48,6 +49,7 @@ public sealed record TaskDetailsResponse(
     IReadOnlyList<TaskLabelResponse> Labels,
     IReadOnlyList<TaskChecklistItemResponse> Checklist,
     int CommentCount,
+    int AttachmentCount,
     DateTime? CompletedAt,
     bool CanDelete,
     DateTime CreatedAt,
@@ -222,6 +224,12 @@ internal static class KanbanQueries
             .Select(g => new { TaskId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.TaskId, x => x.Count, cancellationToken);
 
+        var attachments = await db.TaskAttachments
+            .Where(a => ids.Contains(a.TaskId))
+            .GroupBy(a => a.TaskId)
+            .Select(g => new { TaskId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.TaskId, x => x.Count, cancellationToken);
+
         var assigneesOf = assignees.ToLookup(a => a.TaskId, a => a.User);
         var labelsOf = labels.ToLookup(l => l.TaskId, l => l.Label);
         var byId = tasks.ToDictionary(t => t.Id);
@@ -243,6 +251,7 @@ internal static class KanbanQueries
                 checklist?.Total ?? 0,
                 checklist?.Done ?? 0,
                 comments.GetValueOrDefault(id),
+                attachments.GetValueOrDefault(id),
                 AsUtc(t.CompletedAt),
                 t.CreatedAt);
         }).ToList();
@@ -269,6 +278,7 @@ internal static class KanbanQueries
             card.Labels,
             task.Checklist.OrderBy(i => i.Position).Select(i => new TaskChecklistItemResponse(i.Id, i.Text, i.IsDone, i.Position)).ToList(),
             card.CommentCount,
+            card.AttachmentCount,
             AsUtc(task.CompletedAt),
             task.CanDelete(scope, userId),
             task.CreatedAt,

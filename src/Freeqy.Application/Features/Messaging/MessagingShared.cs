@@ -1,5 +1,7 @@
 using FluentValidation;
 using Freeqy.Application.Abstractions.Data;
+using Freeqy.Application.Abstractions.Storage;
+using Freeqy.Application.Features.Files;
 using Freeqy.Domain.Messaging;
 using Freeqy.Domain.Projects;
 using Freeqy.Domain.Teams;
@@ -7,9 +9,20 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Freeqy.Application.Features.Messaging;
 
-/// <param name="Content">Null when the message was deleted.</param>
+/// <param name="Content">Null when the message was deleted; may be empty when the message only carries files.</param>
+/// <param name="Attachments">The files sent with the message, with signed download links. Null where they aren't loaded
+/// (the last message in conversation lists).</param>
 public sealed record MessageResponse(
-    Guid Id, Guid ConversationId, Guid SenderId, string? Content, DateTime SentAt, DateTime? EditedAt, bool IsDeleted);
+    Guid Id,
+    Guid ConversationId,
+    Guid SenderId,
+    string? Content,
+    DateTime SentAt,
+    DateTime? EditedAt,
+    bool IsDeleted,
+    IReadOnlyList<MessageAttachmentResponse>? Attachments = null);
+
+public sealed record MessageAttachmentResponse(Guid Id, FileDownloadResponse File);
 
 public sealed record ConversationUserResponse(Guid UserId, string UserName, string FirstName, string LastName, string? PhotoUrl);
 
@@ -97,8 +110,29 @@ internal static class ConversationQueries
             .Concat(owningTeam?.Members.Where(m => m.Role is TeamRole.Owner or TeamRole.Admin).Select(m => m.UserId) ?? [])
             .ToHashSet();
 
-    public static MessageResponse ToResponse(this Message m) =>
-        new(m.Id, m.ConversationId, m.SenderId, m.Content, m.SentAt, m.EditedAt, m.DeletedAt != null);
+    /// <summary>The message with the attachments loaded on it.</summary>
+    public static MessageResponse ToResponse(this Message m, IFileStorage storage, DateTime now) =>
+        new(m.Id, m.ConversationId, m.SenderId, m.Content, m.SentAt, m.EditedAt, m.DeletedAt != null,
+            m.Attachments.OrderBy(a => a.FileName).Select(a => a.ToResponse(storage, now)).ToList());
+
+    public static MessageAttachmentResponse ToResponse(this MessageAttachment a, IFileStorage storage, DateTime now) =>
+        new(a.Id, storage.Sign(a.StorageKey, a.FileName, a.ContentType, a.SizeBytes, now));
+
+    /// <summary>The attachments of <paramref name="messageIds"/>, by message (messages without files are missing).</summary>
+    public static async Task<Dictionary<Guid, List<MessageAttachmentResponse>>> AttachmentsOfAsync(
+        this IApplicationDbContext db, IReadOnlyCollection<Guid> messageIds, IFileStorage storage, DateTime now, CancellationToken cancellationToken)
+    {
+        if (messageIds.Count == 0)
+            return [];
+
+        var ids = messageIds.ToList();
+        var attachments = await db.MessageAttachments.AsNoTracking()
+            .Where(a => ids.Contains(a.MessageId))
+            .OrderBy(a => a.FileName)
+            .ToListAsync(cancellationToken);
+
+        return attachments.GroupBy(a => a.MessageId).ToDictionary(g => g.Key, g => g.Select(a => a.ToResponse(storage, now)).ToList());
+    }
 
     /// <summary>Titles (and the other user for DMs) for a set of conversations, as the caller sees them.</summary>
     public static async Task<IReadOnlyDictionary<Guid, (string Title, ConversationUserResponse? OtherUser)>> TitlesAsync(

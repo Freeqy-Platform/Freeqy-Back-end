@@ -67,7 +67,7 @@ public sealed class ListConversationsQueryHandler(IApplicationDbContext db, ICur
                 db.Messages
                     .Where(m => m.ConversationId == x.c.Id && (x.p.LeftAt == null || m.SentAt <= x.p.LeftAt))
                     .OrderByDescending(m => m.SentAt)
-                    .Select(m => new MessageResponse(m.Id, m.ConversationId, m.SenderId, m.Content, m.SentAt, m.EditedAt, m.DeletedAt != null))
+                    .Select(m => new MessageResponse(m.Id, m.ConversationId, m.SenderId, m.Content, m.SentAt, m.EditedAt, m.DeletedAt != null, null))
                     .FirstOrDefault()))
             .ToPagedAsync(query.Page, query.PageSize, cancellationToken);
 

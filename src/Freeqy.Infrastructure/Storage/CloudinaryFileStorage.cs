@@ -24,10 +24,17 @@ public sealed class CloudinaryOptions
         !string.IsNullOrWhiteSpace(CloudName) && !string.IsNullOrWhiteSpace(ApiKey) && !string.IsNullOrWhiteSpace(ApiSecret);
 }
 
+/// <summary>
+/// Profile images are public uploads; their keys are the plain public id. Resources and attachments are raw files
+/// uploaded as <c>authenticated</c> (no public URL); their keys are <c>raw:{publicId}</c> and they're downloaded through
+/// expiring signed links (<see cref="GetDownloadUrl"/>).
+/// </summary>
 internal sealed class CloudinaryFileStorage : IFileStorage
 {
     // Profile images never need more than this; Cloudinary resizes on upload so the stored original stays small
     private const int MaxImageDimension = 1600;
+    private const string PrivatePrefix = "raw:";
+    private const string PrivateType = "authenticated";
 
     private readonly Cloudinary _cloudinary;
     private readonly string _rootFolder;
@@ -59,9 +66,46 @@ internal sealed class CloudinaryFileStorage : IFileStorage
         return new StoredFile(result.PublicId, result.SecureUrl.ToString());
     }
 
+    public async Task<string> UploadPrivateFileAsync(FileUpload file, string fileName, string folder, CancellationToken cancellationToken = default)
+    {
+        // Raw public ids keep their extension, which the downloaded file needs
+        var upload = new RawUploadParams
+        {
+            File = new FileDescription(fileName, file.Content),
+            PublicId = $"{_rootFolder}/{folder.Trim('/')}/{Guid.CreateVersion7():N}{Path.GetExtension(fileName).ToLowerInvariant()}",
+            Type = PrivateType,
+            Overwrite = false
+        };
+
+        var result = await _cloudinary.UploadAsync(upload, "raw", cancellationToken);
+        if (result.Error is not null)
+            throw new InvalidOperationException($"Cloudinary upload failed: {result.Error.Message}");
+
+        return PrivatePrefix + result.PublicId;
+    }
+
+    public string GetDownloadUrl(string key, string fileName, DateTimeOffset expiresAt)
+    {
+        if (!key.StartsWith(PrivatePrefix, StringComparison.Ordinal))
+            throw new ArgumentException("Only private files have download links.", nameof(key));
+
+        return _cloudinary.DownloadPrivate(
+            key[PrivatePrefix.Length..],
+            attachment: true,
+            format: string.Empty,
+            type: PrivateType,
+            expiresAt: expiresAt.ToUnixTimeSeconds(),
+            resourceType: "raw",
+            targetFilename: fileName);
+    }
+
     public async Task DeleteAsync(string key, CancellationToken cancellationToken = default)
     {
-        var result = await _cloudinary.DestroyAsync(new DeletionParams(key) { ResourceType = ResourceType.Image });
+        var parameters = key.StartsWith(PrivatePrefix, StringComparison.Ordinal)
+            ? new DeletionParams(key[PrivatePrefix.Length..]) { ResourceType = ResourceType.Raw, Type = PrivateType }
+            : new DeletionParams(key) { ResourceType = ResourceType.Image };
+
+        var result = await _cloudinary.DestroyAsync(parameters);
         if (result.Error is not null)
             throw new InvalidOperationException($"Cloudinary delete failed: {result.Error.Message}");
     }
@@ -76,6 +120,12 @@ internal sealed class UnconfiguredFileStorage : IFileStorage
     public Task<StoredFile> UploadImageAsync(FileUpload file, string folder, CancellationToken cancellationToken = default) =>
         throw new InvalidOperationException(
             "File storage isn't configured. Set Cloudinary:CloudName, Cloudinary:ApiKey and Cloudinary:ApiSecret in user-secrets.");
+
+    public Task<string> UploadPrivateFileAsync(FileUpload file, string fileName, string folder, CancellationToken cancellationToken = default) =>
+        throw new InvalidOperationException(
+            "File storage isn't configured. Set Cloudinary:CloudName, Cloudinary:ApiKey and Cloudinary:ApiSecret in user-secrets.");
+
+    public string GetDownloadUrl(string key, string fileName, DateTimeOffset expiresAt) => string.Empty;
 
     public Task DeleteAsync(string key, CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

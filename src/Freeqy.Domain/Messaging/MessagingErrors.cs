@@ -13,6 +13,8 @@ public static class MessagingErrors
     public static readonly Error NotYourMessage = Error.Forbidden("Message.NotYourMessage", "Only the author can change this message.");
     public static readonly Error EditWindowClosed = Error.Conflict(
         "Message.EditWindowClosed", $"Messages can only be edited or deleted within {(int)Message.EditWindow.TotalMinutes} minutes of sending.");
+    public static readonly Error EmptyMessage = Error.Validation("Message.Empty", "Write a message or attach a file.");
+    public static readonly Error TooManyAttachments = Error.Validation("Message.TooManyAttachments", $"A message can have at most {Message.MaxAttachments} files.");
     public static readonly Error MessageDeleted = Error.Conflict("Message.Deleted", "This message was deleted.");
 
     public static readonly Error ChannelNotAllowed = Error.Forbidden("Channel.NotAllowed", "Only the project's Owner or Leads can manage channels.");
