@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Freeqy.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20261220220425_InitialCreate")]
+    [Migration("20261220223153_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
@@ -230,6 +230,74 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("Tracks", (string)null);
+                });
+
+            modelBuilder.Entity("Freeqy.Domain.Endorsements.Endorsement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AuthorRole")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("EndorsedUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("RespondedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorId", "CreatedAt");
+
+                    b.HasIndex("EndorsedUserId", "Status");
+
+                    b.HasIndex("ProjectId", "AuthorId", "EndorsedUserId")
+                        .IsUnique();
+
+                    b.ToTable("Endorsements", (string)null);
+                });
+
+            modelBuilder.Entity("Freeqy.Domain.Endorsements.EndorsementSkill", b =>
+                {
+                    b.Property<Guid>("EndorsementId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SkillId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("EndorsementId", "SkillId");
+
+                    b.HasIndex("SkillId");
+
+                    b.ToTable("EndorsementSkills", (string)null);
                 });
 
             modelBuilder.Entity("Freeqy.Domain.Files.ProjectResource", b =>
@@ -973,6 +1041,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<Guid?>("EndorsementId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("InvitationId")
                         .HasColumnType("uniqueidentifier");
 
@@ -1450,6 +1521,121 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                     b.HasIndex("ProjectId", "Status");
 
                     b.ToTable("SupervisorInvitations", (string)null);
+                });
+
+            modelBuilder.Entity("Freeqy.Domain.Showcases.ProjectShowcase", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Body")
+                        .HasMaxLength(10000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DemoUrl")
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
+
+                    b.Property<bool>("IsPublished")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("RepoUrl")
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
+
+                    b.Property<string>("Summary")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId")
+                        .IsUnique();
+
+                    b.ToTable("ProjectShowcases", (string)null);
+                });
+
+            modelBuilder.Entity("Freeqy.Domain.Showcases.ShowcaseImage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Caption")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsCover")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("ShowcaseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("UploadedById")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UploadedById");
+
+                    b.HasIndex("ShowcaseId", "Position");
+
+                    b.ToTable("ShowcaseImages", (string)null);
+                });
+
+            modelBuilder.Entity("Freeqy.Domain.Showcases.ShowcaseLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("ShowcaseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ShowcaseId", "Position");
+
+                    b.ToTable("ShowcaseLinks", (string)null);
                 });
 
             modelBuilder.Entity("Freeqy.Domain.Teams.Team", b =>
@@ -2014,6 +2200,42 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
                 });
 
+            modelBuilder.Entity("Freeqy.Domain.Endorsements.Endorsement", b =>
+                {
+                    b.HasOne("Freeqy.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("Freeqy.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("EndorsedUserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("Freeqy.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Freeqy.Domain.Endorsements.EndorsementSkill", b =>
+                {
+                    b.HasOne("Freeqy.Domain.Endorsements.Endorsement", null)
+                        .WithMany("Skills")
+                        .HasForeignKey("EndorsementId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Freeqy.Domain.Catalog.Skill", null)
+                        .WithMany()
+                        .HasForeignKey("SkillId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Freeqy.Domain.Files.ProjectResource", b =>
                 {
                     b.HasOne("Freeqy.Domain.Users.User", null)
@@ -2467,6 +2689,39 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Freeqy.Domain.Showcases.ProjectShowcase", b =>
+                {
+                    b.HasOne("Freeqy.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Freeqy.Domain.Showcases.ShowcaseImage", b =>
+                {
+                    b.HasOne("Freeqy.Domain.Showcases.ProjectShowcase", null)
+                        .WithMany("Images")
+                        .HasForeignKey("ShowcaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Freeqy.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UploadedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Freeqy.Domain.Showcases.ShowcaseLink", b =>
+                {
+                    b.HasOne("Freeqy.Domain.Showcases.ProjectShowcase", null)
+                        .WithMany("Links")
+                        .HasForeignKey("ShowcaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Freeqy.Domain.Teams.TeamInvitation", b =>
                 {
                     b.HasOne("Freeqy.Domain.Users.User", null)
@@ -2613,6 +2868,11 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Freeqy.Domain.Endorsements.Endorsement", b =>
+                {
+                    b.Navigation("Skills");
+                });
+
             modelBuilder.Entity("Freeqy.Domain.Kanban.TaskItem", b =>
                 {
                     b.Navigation("Assignees");
@@ -2660,6 +2920,13 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                     b.Navigation("Supervisors");
 
                     b.Navigation("Technologies");
+                });
+
+            modelBuilder.Entity("Freeqy.Domain.Showcases.ProjectShowcase", b =>
+                {
+                    b.Navigation("Images");
+
+                    b.Navigation("Links");
                 });
 
             modelBuilder.Entity("Freeqy.Domain.Teams.Team", b =>

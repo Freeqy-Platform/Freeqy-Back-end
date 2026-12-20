@@ -1,5 +1,6 @@
 using System.Globalization;
 using Freeqy.Application.Abstractions.Data;
+using Freeqy.Domain.Endorsements;
 using Freeqy.Domain.Kanban;
 using Freeqy.Domain.Meetings;
 using Freeqy.Domain.Messaging;
@@ -46,7 +47,9 @@ public sealed class NotificationEventsHandler(
     INotificationHandler<TaskAssigned>,
     INotificationHandler<TaskCommentPosted>,
     INotificationHandler<TaskCommentEdited>,
-    INotificationHandler<TaskDueSoon>
+    INotificationHandler<TaskDueSoon>,
+    INotificationHandler<EndorsementSubmitted>,
+    INotificationHandler<EndorsementAccepted>
 {
     // ---------- Teams ----------
 
@@ -445,6 +448,27 @@ public sealed class NotificationEventsHandler(
         public NotificationContent Content(NotificationType type, string title, string body, Guid? actorId) =>
             new(type, title, body, ActorId: actorId, ProjectId: ProjectId, TaskId: Id);
     }
+
+    // ---------- Endorsements ----------
+
+    public ValueTask Handle(EndorsementSubmitted e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        var (author, project) = (await NameOfUser(e.AuthorId, ct), await NameOfProject(e.ProjectId, ct));
+        var body = e.IsEdit
+            ? $"{author} updated their endorsement of your work on {project}. Accept it to show it on your portfolio."
+            : $"{author} endorsed your work on {project}. Accept it to show it on your portfolio.";
+        await dispatcher.SendAsync([e.EndorsedUserId], new NotificationContent(
+            NotificationType.EndorsementReceived, "New endorsement", body,
+            ActorId: e.AuthorId, ProjectId: e.ProjectId, EndorsementId: e.EndorsementId), ct);
+    }, cancellationToken);
+
+    public ValueTask Handle(EndorsementAccepted e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        var (endorsed, project) = (await NameOfUser(e.EndorsedUserId, ct), await NameOfProject(e.ProjectId, ct));
+        await dispatcher.SendAsync([e.AuthorId], new NotificationContent(
+            NotificationType.EndorsementAccepted, "Endorsement accepted", $"{endorsed} accepted your endorsement on {project}.",
+            ActorId: e.EndorsedUserId, ProjectId: e.ProjectId, EndorsementId: e.EndorsementId), ct);
+    }, cancellationToken);
 
     // ---------- Helpers ----------
 

@@ -1,10 +1,10 @@
-# Handoff: Phase 3.1 done, Phase 3.2 next
+# Handoff: Phase 3.2 done, Phase 3.3 next
 
-> Last updated 2026-12-21 (Phase 3.1 Public Portfolio). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
+> Last updated 2026-12-21 (Phase 3.2 Endorsements and Project Showcase). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
 
 ## Where things stand
 
-- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications), PR #39 (Meetings), PR #40 (Phase 1 cleanup), PR #41 (Phase 2.1 Openings and Join Requests), PR #42 (Phase 2.2 Discovery and Matching), PR #43 (Phase 2.3 Tasks and Kanban), PR #44 (Phase 2.4 Milestones), PR #45 (Phase 2.5 Resources and Files) and PR #46 (Phase 2.6 Activity Log). Phase 3.1 is on `feat/phase-3.1-portfolio` with its own PR. Open a new branch and PR per sub-phase.
+- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications), PR #39 (Meetings), PR #40 (Phase 1 cleanup), PR #41 (Phase 2.1 Openings and Join Requests), PR #42 (Phase 2.2 Discovery and Matching), PR #43 (Phase 2.3 Tasks and Kanban), PR #44 (Phase 2.4 Milestones), PR #45 (Phase 2.5 Resources and Files), PR #46 (Phase 2.6 Activity Log) and PR #47 (Phase 3.1 Public Portfolio). Phase 3.2 is on `feat/phase-3.2-endorsements-showcase` with its own PR. Open a new branch and PR per sub-phase.
 - **Phase 0 (hardening the legacy API): done.** Commits `433f6d9` and `aa8e261`.
 - **Phase 1 (Clean Architecture): done.** Every module is ported and merged (Meetings, the last one, in PR #39). The cleanup removed the legacy project.
   - New solution under `src/` (Domain, Application, Infrastructure, Api) and `tests/` (Architecture, Application.UnitTests, Api.IntegrationTests), on .NET 10.
@@ -15,8 +15,28 @@
 - **Phase 2.4 (Milestones, graduation projects, Supervisor): done** (merged in PR #44).
 - **Phase 2.5 (Resources and Files): done** (merged in PR #45).
 - **Phase 2.6 (Activity Log): done** (merged in PR #46). **Phase 2 is done.**
-- **Phase 3.1 (Public Portfolio): built**, see below. Next is 3.2 (Endorsements and Project Showcase).
-- All tests pass: 5 architecture, 242 unit, 153 integration (Testcontainers SQL Server 2022 + Full-Text Search, needs Docker running).
+- **Phase 3.1 (Public Portfolio): done** (merged in PR #47).
+- **Phase 3.2 (Endorsements and Project Showcase): built**, see below. Next is 3.3 (Moderation and Trust).
+- All tests pass: 5 architecture, 268 unit, 172 integration (Testcontainers SQL Server 2022 + Full-Text Search, needs Docker running).
+
+### Endorsements and Project Showcase (what was built, Phase 3.2)
+
+- Endorsements, domain (`Freeqy.Domain.Endorsements`): `Endorsement` (table `Endorsements`, unique `(ProjectId, AuthorId, EndorsedUserId)`, hard delete) with `EndorsementSkill` children (up to 3, composite key, FK to `Skills` with no cascade; skill merge moves them). `Status` `Pending`/`Accepted`/`Declined`, `IsHidden`, `AuthorRole` (`Owner`/`Lead`/`Supervisor`, what the writer was when they wrote or last edited it), text 20-1000. `EndorsementRules.CanWrite`: the writer is a manager (Owner/Lead, with the owning team's Owner/Admins) or a supervisor, not the endorsed user; the project is Active or Completed; the endorsed user is a current member or has a `MemberLeft`/`MemberRemoved` entry. `Edit` (writer only) goes back to `Pending` and unhides; `Accept`/`Decline` (endorsed user, Pending only, 409 `Endorsement.NotPending`); `SetHidden` (endorsed user, Accepted only, 409 `Endorsement.NotAccepted`). Events `EndorsementSubmitted` (`IsEdit`) and `EndorsementAccepted`.
+- `EndorsementsController` at `/api/v1` (`[Authorize]`):
+  - `POST projects/{projectId}/endorsements` (`endorsedUserId`, `text`, `skillIds?`) → 201. Members 403 `Endorsement.NotAllowed`, public outsiders 403, private outsiders 404 `Project.NotFound`; self 400; not a member 404 `Endorsement.MemberNotFound`; Planning/Archived 409 `Endorsement.ProjectNotEligible`; duplicate 409 `Endorsement.AlreadyExists`; skills must be approved and active (400 `Endorsement.SkillNotFound`; kept ones survive deactivation on edit).
+  - `GET endorsements/received|written?status=&page=&pageSize=` (newest first, deleted projects left out), `GET endorsements/{id}`, `PUT endorsements/{id}` (`text`, `skillIds?`), `DELETE endorsements/{id}`, `POST endorsements/{id}/accept|decline`, `PUT|DELETE endorsements/{id}/hidden`. Only the writer and the endorsed user see an endorsement (404 for anyone else); the other party trying the wrong action gets 403 (`Endorsement.NotAuthor` / `Endorsement.NotEndorsedUser`).
+- Public view (`EndorsementQueries.PubliclyShown`): accepted, not hidden, on a live Public Active/Completed project the endorsed user didn't hide from their portfolio, by a writer who isn't blocked. The portfolio gets `endorsements` (all of them) and `endorsements` on each member project, plus `totals.endorsements`; the owner's view also lists hidden ones (`isHidden`, also set when the project is hidden). `PublicProfileResponse.endorsementCount` counts the public ones (0 when the portfolio is private).
+- Notifications (both can be turned off): `EndorsementReceived` (to the endorsed user, on create and on edit) and `EndorsementAccepted` (to the writer). `Notification` has a new `EndorsementId`.
+- Showcase, domain (`Freeqy.Domain.Showcases`): `ProjectShowcase` (table `ProjectShowcases`, unique `ProjectId`, `IAuditable`) with `Summary` (300), `Body` (markdown, 10,000), `DemoUrl`, `RepoUrl`, `IsPublished`, `PublishedAt`; `ShowcaseLink` children (up to 5, label 50, http/https url 1024) and `ShowcaseImage` children (up to 8, `StorageKey`, public `Url`, `Caption` 200, contiguous `Position`, exactly one `IsCover` while there are any: the first image, and a deleted cover passes to the first remaining one). Publishing needs a summary; clearing it unpublishes. `ShowcaseRules.IsLive` = published and the project is Public and Completed.
+- `ShowcaseController` at `/api/v1/projects/{projectId}/showcase`:
+  - `GET` (anonymous): 404 `Showcase.NotFound` unless live. Project basics, category, public team only, technologies, text and links, ordered images with `coverImageUrl`, `members` (current and former, role (last role for former ones), contribution from the log, like the portfolio) and current `supervisors`. Members and supervisors with a private portfolio, a blocked or unconfirmed account, or who hid the project from their portfolio are left out. No email or phone.
+  - `GET draft`: members (with the owning team's Owner/Admins) and supervisors, live or not (`isPublished`, `isLive`, `canEdit`); public outsiders 403 `Showcase.NotAMember`, private 404; 404 `Showcase.NotFound` before the first edit.
+  - Managers only (others 403 `Showcase.NotAllowed`, private outsiders 404): `PUT` (`summary`, `body`, `demoUrl`, `repoUrl`, `links`; creates the showcase; blanks cleared, links replaced), `POST publish|unpublish`, `POST images` (multipart `file`, `caption?`; JPEG/PNG/WebP up to 5 MB checked by signature, public Cloudinary upload under `projects/{id}/showcase`, resized like profile images; creates the showcase; 409 `Showcase.TooManyImages` before uploading), `PUT images/order` (`imageIds`, every image once), `PUT images/{imageId}` (`caption`), `PUT images/{imageId}/cover`, `DELETE images/{imageId}` (saved first, then deleted from storage).
+  - Any project status can be edited; drafts stay hidden until the project is Public and Completed.
+- `ShowcaseCleanupHandler`: `ProjectDeleted` deletes the showcase and its images from storage (failures logged).
+- Portfolio projects (member and supervised) have `hasShowcase` and `showcaseCoverUrl` when the showcase is live.
+- Migration `InitialCreate` regenerated (new tables `Endorsements`, `EndorsementSkills`, `ProjectShowcases`, `ShowcaseImages`, `ShowcaseLinks`; column `Notifications.EndorsementId`).
+- Known gaps: no endorsement on the public profile itself beyond the count (the list is on the portfolio); endorsements of an endorsed user who is later blocked aren't touched (their portfolio is 404 anyway); a race between two identical endorsements hits the unique index (500) instead of 409; the Cloudinary public image upload is covered only by the fake storage in tests (same call as profile photos); no showcase page by slug; no realtime events.
 
 ### Public Portfolio (what was built, Phase 3.1)
 
@@ -207,6 +227,31 @@
 - Deleting a team soft-deletes it and hard-deletes its members and invitations. It is refused (409 `Team.HasProjects`) while the team owns live projects.
 - Not built: team avatar/banner (can reuse `IFileStorage`). Join requests are in the Openings module (2.1).
 
+## Decisions for Endorsements and Showcase (Phase 3.2, answered 2026-12-21)
+
+1. Workflow: PR #47 (Phase 3.1) was merged first; 3.2 is on `feat/phase-3.2-endorsements-showcase` from `main`, with its own PR.
+
+Endorsements:
+
+2. Who writes: a project manager (Owner/Lead, including the owning team's Owner/Admins) or a supervisor, while they are still in the project. The endorsed user is or was a member of the same project (current membership, or a `MemberLeft`/`MemberRemoved` entry in the log). Nobody endorses themselves.
+3. Attached to one project, with text plus up to 3 skills from the catalog (approved and active).
+4. Approval first: a new endorsement is `Pending`; the endorsed user accepts (shown) or declines. They can hide an accepted one later and show it again.
+5. Projects: Active or Completed, public or private. Endorsements on a private project are never shown publicly (only to the writer and the endorsed user) and never appear on the public portfolio.
+6. Text 20 to 1000 characters. One endorsement per writer, per endorsed user, per project.
+7. The writer edits it (it goes back to `Pending` for re-approval) or deletes it at any time. Leaving the project keeps it. A blocked writer's endorsements are hidden (not deleted) while they are blocked.
+8. Display: accepted ones show on the portfolio, under each project and in a full list; the public profile gets an endorsement count. Notifications: `EndorsementReceived` to the endorsed user, `EndorsementAccepted` back to the writer.
+
+Showcase:
+
+9. Managers can draft a showcase on any project, but it is public only when the project is Public and Completed and the showcase is Published.
+10. Editors: project Owner/Lead (including the owning team's Owner/Admins). Members and supervisors read only.
+11. Images: public Cloudinary uploads (the page is public), like profile photos: JPEG/PNG/WebP up to 5 MB each, checked by signature, resized to 1600px. Up to 8 per showcase, ordered, one marked as cover, optional caption.
+12. Links: optional `demoUrl` and `repoUrl`, plus up to 5 extra links (label + url, e.g. a video or Figma). http/https only, no domain checks.
+13. Text: its own summary (up to 300 characters) and a long markdown body (up to 10,000), stored as text and rendered by the client. The project's description is unchanged.
+14. Page: `GET /api/v1/projects/{id}/showcase`, anonymous. Shows the members (current, and former ones from the log) with their roles and contribution counts from the activity log, plus technologies. No email or phone. Members with a private portfolio or a blocked account are left out.
+15. Project changes: not Completed or not Public → the public page gives 404, but the showcase is kept and comes back when the project qualifies again. Project deleted → the showcase and its Cloudinary images are deleted.
+16. The portfolio links to it: each portfolio project gets `hasShowcase` and the cover image URL when its showcase is live.
+
 ## Decisions for Public Portfolio (Phase 3.1, answered 2026-12-20)
 
 1. Workflow: PR #46 (Phase 2.6) was merged first; 3.1 is on `feat/phase-3.1-portfolio` from `main`, with its own PR. Phase 3 is split into five sub-phases (see "Phase 3 order").
@@ -380,14 +425,14 @@ Team roles (from the roadmap): `Owner`, `Admin`, `Member`.
 ## Phase 3 order
 
 1. ~~3.1 Public Portfolio (portfolio page by username, projects, contributions from the activity log, technologies)~~
-2. 3.2 Endorsements and Project Showcase
+2. ~~3.2 Endorsements and Project Showcase~~
 3. 3.3 Moderation and Trust (reports, blocking between users, admin dashboard, rate limits)
 4. 3.4 Production readiness (HTTPS and security headers, monitoring, email templates, terms, account export and deletion)
 5. 3.5 Deploy (CI/CD, staging, production)
 
 One branch and PR per sub-phase. Ask the owner each sub-phase's open questions before writing code.
 
-**Next:** 3.2 Endorsements and Project Showcase. Ask the owner its open questions first (who writes an endorsement, length, hide/decline, edit/delete; showcase images public or signed, how many, demo and repo links).
+**Next:** 3.3 Moderation and Trust. Ask the owner its open questions first (what can be reported and by whom, report reasons and statuses, what blocking between users hides (DMs, invitations, search, endorsements), admin dashboard endpoints, which rate limits and how strict).
 
 
 ## Conventions in the new code

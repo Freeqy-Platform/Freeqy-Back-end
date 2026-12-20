@@ -1,6 +1,7 @@
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Domain.Activities;
 using Freeqy.Domain.Catalog;
+using Freeqy.Domain.Endorsements;
 using Freeqy.Domain.Files;
 using Freeqy.Domain.Kanban;
 using Freeqy.Domain.Meetings;
@@ -11,6 +12,7 @@ using Freeqy.Domain.Notifications;
 using Freeqy.Domain.Openings;
 using Freeqy.Domain.Portfolios;
 using Freeqy.Domain.Projects;
+using Freeqy.Domain.Showcases;
 using Freeqy.Domain.Teams;
 using Freeqy.Domain.Users;
 using Microsoft.AspNetCore.Identity;
@@ -72,6 +74,13 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<ActivityEntry> ActivityEntries => Set<ActivityEntry>();
 
     public DbSet<PortfolioHiddenProject> PortfolioHiddenProjects => Set<PortfolioHiddenProject>();
+
+    public DbSet<Endorsement> Endorsements => Set<Endorsement>();
+    public DbSet<EndorsementSkill> EndorsementSkills => Set<EndorsementSkill>();
+
+    public DbSet<ProjectShowcase> ProjectShowcases => Set<ProjectShowcase>();
+    public DbSet<ShowcaseImage> ShowcaseImages => Set<ShowcaseImage>();
+    public DbSet<ShowcaseLink> ShowcaseLinks => Set<ShowcaseLink>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

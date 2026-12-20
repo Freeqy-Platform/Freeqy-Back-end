@@ -70,7 +70,7 @@ public sealed class PortfolioEndpointsTests(FreeqyApiFactory factory)
         (second.Role, second.Contribution.TotalActivity).ShouldBe((ProjectRole.Member, 1));
 
         portfolio.Totals.ShouldBe(new PortfolioTotalsResponse(
-            Projects: 2, CompletedProjects: 1, TasksCompleted: 1, TasksCreated: 2, MilestonesSubmitted: 1, MilestonesApproved: 1, SupervisedProjects: 0));
+            Projects: 2, CompletedProjects: 1, TasksCompleted: 1, TasksCreated: 2, MilestonesSubmitted: 1, MilestonesApproved: 1, SupervisedProjects: 0, Endorsements: 0));
         portfolio.Technologies.Select(t => (t.TechnologyId, t.ProjectCount)).ShouldBe([(dotnet, 2), (react, 1)]);
         portfolio.Supervised.ShouldBeEmpty();
 
