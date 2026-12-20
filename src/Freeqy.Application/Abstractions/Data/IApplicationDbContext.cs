@@ -7,6 +7,7 @@ using Freeqy.Domain.Milestones;
 using Freeqy.Domain.Messaging;
 using Freeqy.Domain.Notifications;
 using Freeqy.Domain.Openings;
+using Freeqy.Domain.Portfolios;
 using Freeqy.Domain.Projects;
 using Freeqy.Domain.Teams;
 using Freeqy.Domain.Users;
@@ -70,6 +71,8 @@ public interface IApplicationDbContext
     DbSet<MessageAttachment> MessageAttachments { get; }
 
     DbSet<ActivityEntry> ActivityEntries { get; }
+
+    DbSet<PortfolioHiddenProject> PortfolioHiddenProjects { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

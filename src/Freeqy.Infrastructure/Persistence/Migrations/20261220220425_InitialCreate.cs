@@ -132,6 +132,7 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                     GraduationYear = table.Column<int>(type: "int", nullable: true),
                     BlockedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
                     BlockReason = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true),
+                    IsPortfolioPrivate = table.Column<bool>(type: "bit", nullable: false),
                     CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
                     UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
                     UserName = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: true),
@@ -698,6 +699,31 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                         column: x => x.CreatedById,
                         principalTable: "Users",
                         principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
+                name: "PortfolioHiddenProjects",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    UserId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ProjectId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    HiddenAt = table.Column<DateTime>(type: "datetime2", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_PortfolioHiddenProjects", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_PortfolioHiddenProjects_Projects_ProjectId",
+                        column: x => x.ProjectId,
+                        principalTable: "Projects",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_PortfolioHiddenProjects_Users_UserId",
+                        column: x => x.UserId,
+                        principalTable: "Users",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
                 });
 
             migrationBuilder.CreateTable(
@@ -1597,6 +1623,17 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 column: "SkillId");
 
             migrationBuilder.CreateIndex(
+                name: "IX_PortfolioHiddenProjects_ProjectId",
+                table: "PortfolioHiddenProjects",
+                column: "ProjectId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_PortfolioHiddenProjects_UserId_ProjectId",
+                table: "PortfolioHiddenProjects",
+                columns: new[] { "UserId", "ProjectId" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
                 name: "IX_ProjectInvitations_InvitedById",
                 table: "ProjectInvitations",
                 column: "InvitedById");
@@ -1945,6 +1982,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
 
             migrationBuilder.DropTable(
                 name: "OpeningSkills");
+
+            migrationBuilder.DropTable(
+                name: "PortfolioHiddenProjects");
 
             migrationBuilder.DropTable(
                 name: "ProjectInvitations");

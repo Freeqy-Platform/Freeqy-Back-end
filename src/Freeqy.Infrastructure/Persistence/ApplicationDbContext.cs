@@ -9,6 +9,7 @@ using Freeqy.Domain.Common;
 using Freeqy.Domain.Messaging;
 using Freeqy.Domain.Notifications;
 using Freeqy.Domain.Openings;
+using Freeqy.Domain.Portfolios;
 using Freeqy.Domain.Projects;
 using Freeqy.Domain.Teams;
 using Freeqy.Domain.Users;
@@ -69,6 +70,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<TaskAttachment> TaskAttachments => Set<TaskAttachment>();
     public DbSet<MessageAttachment> MessageAttachments => Set<MessageAttachment>();
     public DbSet<ActivityEntry> ActivityEntries => Set<ActivityEntry>();
+
+    public DbSet<PortfolioHiddenProject> PortfolioHiddenProjects => Set<PortfolioHiddenProject>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

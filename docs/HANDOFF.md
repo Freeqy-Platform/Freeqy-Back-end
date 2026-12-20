@@ -1,10 +1,10 @@
-# Handoff: Phase 2 done, Phase 3 next
+# Handoff: Phase 3.1 done, Phase 3.2 next
 
-> Last updated 2026-12-20 (Phase 2.6 Activity Log). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
+> Last updated 2026-12-21 (Phase 3.1 Public Portfolio). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
 
 ## Where things stand
 
-- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications), PR #39 (Meetings), PR #40 (Phase 1 cleanup), PR #41 (Phase 2.1 Openings and Join Requests), PR #42 (Phase 2.2 Discovery and Matching), PR #43 (Phase 2.3 Tasks and Kanban), PR #44 (Phase 2.4 Milestones) and PR #45 (Phase 2.5 Resources and Files). Phase 2.6 is on `feat/phase-2.6-activity-log` with its own PR. Open a new branch and PR per phase.
+- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications), PR #39 (Meetings), PR #40 (Phase 1 cleanup), PR #41 (Phase 2.1 Openings and Join Requests), PR #42 (Phase 2.2 Discovery and Matching), PR #43 (Phase 2.3 Tasks and Kanban), PR #44 (Phase 2.4 Milestones), PR #45 (Phase 2.5 Resources and Files) and PR #46 (Phase 2.6 Activity Log). Phase 3.1 is on `feat/phase-3.1-portfolio` with its own PR. Open a new branch and PR per sub-phase.
 - **Phase 0 (hardening the legacy API): done.** Commits `433f6d9` and `aa8e261`.
 - **Phase 1 (Clean Architecture): done.** Every module is ported and merged (Meetings, the last one, in PR #39). The cleanup removed the legacy project.
   - New solution under `src/` (Domain, Application, Infrastructure, Api) and `tests/` (Architecture, Application.UnitTests, Api.IntegrationTests), on .NET 10.
@@ -14,8 +14,23 @@
 - **Phase 2.3 (Tasks and Kanban): done** (merged in PR #43).
 - **Phase 2.4 (Milestones, graduation projects, Supervisor): done** (merged in PR #44).
 - **Phase 2.5 (Resources and Files): done** (merged in PR #45).
-- **Phase 2.6 (Activity Log): built**, see below. **Phase 2 is done.** Next is Phase 3 (Portfolio and public launch readiness).
-- All tests pass: 5 architecture, 226 unit, 143 integration (Testcontainers SQL Server 2022 + Full-Text Search, needs Docker running).
+- **Phase 2.6 (Activity Log): done** (merged in PR #46). **Phase 2 is done.**
+- **Phase 3.1 (Public Portfolio): built**, see below. Next is 3.2 (Endorsements and Project Showcase).
+- All tests pass: 5 architecture, 242 unit, 153 integration (Testcontainers SQL Server 2022 + Full-Text Search, needs Docker running).
+
+### Public Portfolio (what was built, Phase 3.1)
+
+- Domain (`Freeqy.Domain.Portfolios`): `PortfolioHiddenProject` (table `PortfolioHiddenProjects`, unique `(UserId, ProjectId)`, cascades with the user), `User.IsPortfolioPrivate` + `SetPortfolioPrivate`, `PortfolioErrors` (`Portfolio.NotFound`, `Portfolio.ProjectNotFound`) and `PortfolioRules`: `IsShown` (Public and Active/Completed), `LastRole` (a former member's last role from the log) and `MilestoneCreditFor` (distinct milestones submitted, and approvals credited to the latest submitter before them).
+- `ProjectMemberJoined` now carries `Role` (the invitation's role, Member for join requests), and the `MemberJoined` entry stores it in `Detail`.
+- Application (`Features/Portfolios/Portfolio.cs`): `PortfolioReader` finds the candidate projects (current memberships, former ones from `MemberLeft`/`MemberRemoved` entries, current supervisions, former ones from `SupervisorLeft`/`SupervisorRemoved`), keeps only live Public Active/Completed projects, and counts contribution from `ActivityEntries` only: distinct tasks completed, tasks created, milestone credit, total entries by the user (a merged move counts once). Supervised projects get `milestonesReviewed` (approvals and change requests by them).
+- `PortfolioController`:
+  - `GET /api/v1/portfolio/{userName}` (anonymous): 404 `Portfolio.NotFound` for missing, unconfirmed, blocked or private accounts. Hidden projects left out.
+  - `GET /api/v1/users/me/portfolio`: the owner's view, hidden projects flagged (`isHidden`), `isPrivate` set; works while private.
+  - `PUT /api/v1/users/me/portfolio/visibility` `{ isPrivate }`.
+  - `PUT|DELETE /api/v1/users/me/portfolio/hidden-projects/{projectId}`: hide or show; both idempotent; a project that isn't on the portfolio (not a member, private, wrong status, deleted, unknown) gives 404 `Portfolio.ProjectNotFound`.
+- Response: profile basics (no email or phone), `totals` (projects, completed, tasks completed/created, milestones submitted/approved, supervised; hidden projects never count), `projects` (Completed first, then newest; role, `isCurrentMember`, category, dates, technologies, `team` only for a public owning team, `contribution`), `supervised`, `technologies` (distinct across the counted member projects, with `projectCount`).
+- Migration `InitialCreate` regenerated (new table `PortfolioHiddenProjects`, column `Users.IsPortfolioPrivate`).
+- Known gaps: team Owner/Admins who manage a team project without a membership row don't get it on their portfolio; `MemberJoined` entries written before this change have no role (read as Member); no endorsements or showcase yet (3.2).
 
 ### Activity Log (what was built, Phase 2.6)
 
@@ -192,6 +207,18 @@
 - Deleting a team soft-deletes it and hard-deletes its members and invitations. It is refused (409 `Team.HasProjects`) while the team owns live projects.
 - Not built: team avatar/banner (can reuse `IFileStorage`). Join requests are in the Openings module (2.1).
 
+## Decisions for Public Portfolio (Phase 3.1, answered 2026-12-20)
+
+1. Workflow: PR #46 (Phase 2.6) was merged first; 3.1 is on `feat/phase-3.1-portfolio` from `main`, with its own PR. Phase 3 is split into five sub-phases (see "Phase 3 order").
+2. Address and access: the portfolio is identified by the username (no separate slug), `GET /api/v1/portfolio/{userName}`, anonymous. Renaming the username changes the link.
+3. Projects shown: only Public, not deleted projects with status Active or Completed, where the user is a member or was one and left (from the activity log). The user can hide any project from their portfolio.
+4. Contribution per project, counted from `ActivityEntries` (not from the live tables): tasks completed (`TaskCompleted` by the user), tasks created (`TaskCreated` by the user), milestones submitted (`MilestoneSubmitted` by the user) and approved (approved review on a milestone the user submitted), and total activity (all entries by the user; a merged `TaskMoved` counts once, not by `Count`).
+5. Role: the current membership role, or for people who left, the last role from the activity log (`MemberJoined` / `MemberRoleChanged`).
+6. Technologies: the distinct technologies of the projects on the portfolio, with how many of them use each. Profile skills stay on the profile.
+7. Supervised projects appear in a separate list with role Supervisor and the number of milestones they reviewed (no task counts).
+8. Edge cases: a blocked account's portfolio returns 404; a public project owned by a private team shows no team name or id; the owner's own view (`GET /api/v1/users/me/portfolio`, so a username like `me` can't clash with the public route) returns everything, hidden projects included with a flag, so the user can manage them; a setting makes the whole portfolio private (404 to everyone else).
+9. Never shown: email, phone, private projects or teams, deleted projects.
+
 ## Decisions for Activity Log (Phase 2.6, answered 2026-12-20)
 
 1. Workflow: PR #45 (Phase 2.5) was merged first; 2.6 is on a new branch, `feat/phase-2.6-activity-log`, from `main`, with its own PR.
@@ -350,7 +377,17 @@ Team roles (from the roadmap): `Owner`, `Admin`, `Member`.
 
 **Phase 2 is done.**
 
-**Next:** Phase 3, Portfolio and public launch readiness (public portfolio built from the activity log, endorsements, project showcase, moderation, production readiness, deploy; see `docs/ROADMAP.md`). Ask the owner the open questions for it first.
+## Phase 3 order
+
+1. ~~3.1 Public Portfolio (portfolio page by username, projects, contributions from the activity log, technologies)~~
+2. 3.2 Endorsements and Project Showcase
+3. 3.3 Moderation and Trust (reports, blocking between users, admin dashboard, rate limits)
+4. 3.4 Production readiness (HTTPS and security headers, monitoring, email templates, terms, account export and deletion)
+5. 3.5 Deploy (CI/CD, staging, production)
+
+One branch and PR per sub-phase. Ask the owner each sub-phase's open questions before writing code.
+
+**Next:** 3.2 Endorsements and Project Showcase. Ask the owner its open questions first (who writes an endorsement, length, hide/decline, edit/delete; showcase images public or signed, how many, demo and repo links).
 
 
 ## Conventions in the new code

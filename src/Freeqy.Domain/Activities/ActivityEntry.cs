@@ -26,6 +26,7 @@ public enum ActivityType
     /// <summary><see cref="ActivityEntry.Title"/> is the team's name.</summary>
     ProjectMovedToTeam = 4,
 
+    /// <summary><see cref="ActivityEntry.Detail"/> is the role they joined with.</summary>
     MemberJoined = 10,
     MemberLeft = 11,
 

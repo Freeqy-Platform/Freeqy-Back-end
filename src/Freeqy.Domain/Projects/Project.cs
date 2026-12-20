@@ -54,9 +54,11 @@ public sealed record ProjectInvitationCreated(Guid ProjectId, Guid InvitationId,
 /// <summary>
 /// The user joined, by accepting <paramref name="InvitationId"/> or through an accepted <paramref name="JoinRequestId"/>
 /// (exactly one is set). <paramref name="AddedById"/> is the inviter or the manager who accepted the request.
+/// <paramref name="Role"/> is the role they joined with.
 /// </summary>
 public sealed record ProjectMemberJoined(
-    Guid ProjectId, Guid UserId, Guid AddedById, Guid? InvitationId = null, Guid? JoinRequestId = null) : IDomainEvent;
+    Guid ProjectId, Guid UserId, Guid AddedById, Guid? InvitationId = null, Guid? JoinRequestId = null,
+    ProjectRole Role = ProjectRole.Member) : IDomainEvent;
 
 public sealed record ProjectInvitationDeclined(Guid ProjectId, Guid InvitationId, Guid InviteeId, Guid InvitedById) : IDomainEvent;
 
@@ -284,7 +286,7 @@ public sealed partial class Project : Entity, IAuditable, ISoftDeletable
 
         invitation.Respond(InvitationStatus.Accepted, now);
         _members.Add(ProjectMember.Create(Id, userId, invitation.Role, now));
-        Raise(new ProjectMemberJoined(Id, userId, invitation.InvitedById, InvitationId: invitation.Id));
+        Raise(new ProjectMemberJoined(Id, userId, invitation.InvitedById, InvitationId: invitation.Id, Role: invitation.Role));
 
         return Result.Success();
     }

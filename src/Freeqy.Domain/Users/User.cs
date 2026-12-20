@@ -65,6 +65,9 @@ public sealed class User : IdentityUser<Guid>, IAuditable
     public string? BlockReason { get; private set; }
     public bool IsBlocked => BlockedAt.HasValue;
 
+    /// <summary>When true, the public portfolio returns "not found" to everyone (the owner still reads their own).</summary>
+    public bool IsPortfolioPrivate { get; private set; }
+
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
 
@@ -174,6 +177,8 @@ public sealed class User : IdentityUser<Guid>, IAuditable
         BlockedAt = null;
         BlockReason = null;
     }
+
+    public void SetPortfolioPrivate(bool isPrivate) => IsPortfolioPrivate = isPrivate;
 
     public RefreshToken AddRefreshToken(string tokenHash, DateTime expiresAt, DateTime now)
     {
