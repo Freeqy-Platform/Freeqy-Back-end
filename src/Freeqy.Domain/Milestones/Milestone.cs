@@ -16,6 +16,13 @@ public enum MilestoneStatus
     Approved = 5
 }
 
+public sealed record MilestoneCreated(Guid MilestoneId, Guid ProjectId, Guid CreatedById, string Title) : IDomainEvent;
+
+public sealed record MilestoneStarted(Guid MilestoneId, Guid ProjectId, Guid StartedById) : IDomainEvent;
+
+/// <summary>A manager took a Submitted or Approved milestone back to InProgress.</summary>
+public sealed record MilestoneReopened(Guid MilestoneId, Guid ProjectId, Guid ReopenedById) : IDomainEvent;
+
 public sealed record MilestoneSubmitted(Guid MilestoneId, Guid ProjectId, Guid SubmittedById) : IDomainEvent;
 
 /// <param name="Approved">True for an approval, false when changes were requested.</param>
@@ -86,6 +93,7 @@ public sealed class Milestone : Entity, IAuditable
 
         var milestone = new Milestone { ProjectId = scope.ProjectId, Status = MilestoneStatus.Planned, Position = lastPosition + 1 };
         milestone.SetDetails(details);
+        milestone.Raise(new MilestoneCreated(milestone.Id, milestone.ProjectId, actorId, milestone.Title));
         return milestone;
     }
 
@@ -119,6 +127,7 @@ public sealed class Milestone : Entity, IAuditable
             return MilestoneErrors.InvalidTransition;
 
         Status = MilestoneStatus.InProgress;
+        Raise(new MilestoneStarted(Id, ProjectId, actorId));
         return Result.Success();
     }
 
@@ -176,6 +185,7 @@ public sealed class Milestone : Entity, IAuditable
         Status = MilestoneStatus.InProgress;
         ReviewedAt = null;
         ReviewedById = null;
+        Raise(new MilestoneReopened(Id, ProjectId, actorId));
         return Result.Success();
     }
 

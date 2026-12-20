@@ -1,10 +1,10 @@
-# Handoff: Phase 2 in progress
+# Handoff: Phase 2 done, Phase 3 next
 
-> Last updated 2026-12-14 (Phase 2.5 Resources and Files). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
+> Last updated 2026-12-20 (Phase 2.6 Activity Log). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
 
 ## Where things stand
 
-- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications), PR #39 (Meetings), PR #40 (Phase 1 cleanup), PR #41 (Phase 2.1 Openings and Join Requests), PR #42 (Phase 2.2 Discovery and Matching), PR #43 (Phase 2.3 Tasks and Kanban) and PR #44 (Phase 2.4 Milestones). Phase 2.5 is on `feat/phase-2.5-resources` with its own PR. Open a new branch and PR per phase.
+- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications), PR #39 (Meetings), PR #40 (Phase 1 cleanup), PR #41 (Phase 2.1 Openings and Join Requests), PR #42 (Phase 2.2 Discovery and Matching), PR #43 (Phase 2.3 Tasks and Kanban), PR #44 (Phase 2.4 Milestones) and PR #45 (Phase 2.5 Resources and Files). Phase 2.6 is on `feat/phase-2.6-activity-log` with its own PR. Open a new branch and PR per phase.
 - **Phase 0 (hardening the legacy API): done.** Commits `433f6d9` and `aa8e261`.
 - **Phase 1 (Clean Architecture): done.** Every module is ported and merged (Meetings, the last one, in PR #39). The cleanup removed the legacy project.
   - New solution under `src/` (Domain, Application, Infrastructure, Api) and `tests/` (Architecture, Application.UnitTests, Api.IntegrationTests), on .NET 10.
@@ -13,8 +13,24 @@
 - **Phase 2.2 (Discovery and Matching): done** (merged in PR #42).
 - **Phase 2.3 (Tasks and Kanban): done** (merged in PR #43).
 - **Phase 2.4 (Milestones, graduation projects, Supervisor): done** (merged in PR #44).
-- **Phase 2.5 (Resources and Files): built**, see below. Next is 2.6 (Activity Log).
-- All tests pass: 5 architecture, 206 unit, 136 integration (Testcontainers SQL Server 2022 + Full-Text Search, needs Docker running).
+- **Phase 2.5 (Resources and Files): done** (merged in PR #45).
+- **Phase 2.6 (Activity Log): built**, see below. **Phase 2 is done.** Next is Phase 3 (Portfolio and public launch readiness).
+- All tests pass: 5 architecture, 226 unit, 143 integration (Testcontainers SQL Server 2022 + Full-Text Search, needs Docker running).
+
+### Activity Log (what was built, Phase 2.6)
+
+- Domain (`Freeqy.Domain.Activities`): `ActivityEntry` (table `ActivityEntries`, never deleted) with `ProjectId`, `Type` (`ActivityType`, stored as text), `Category` (`Project`/`Members`/`Tasks`/`Milestones`/`Resources`/`Meetings`, from `ActivityTypes.CategoryOf`), `ActorId`, `TargetUserId?` (removals, role changes), `TaskId?`/`MilestoneId?`/`ResourceId?`/`MeetingId?` (not foreign keys, so entries outlive the items), `Title` (the item's name at the time, 200), `Detail` (status, role or resource kind, 50), `Count`, `CreatedAt`, `OccurredAt`. Factories per category (`ForProject`, `ForMember`, `ForTask`, `ForTaskMove`, `ForMilestone`, `ForResource`, `ForMeeting`); a type of another category throws.
+- Merging: `TryMergeMove` folds a move of the same task by the same person into the task's latest entry when it is a `TaskMoved` less than 10 minutes old (`MergeWindow`): latest column in `Detail`, `Count` + 1, `OccurredAt` moved. A move to Done is always its own `TaskCompleted`. Reorders inside a column aren't logged.
+- New domain events (the log is built only from events): `TaskCreated`, `TaskMoved.FromStatus`, `MilestoneCreated`, `MilestoneStarted`, `MilestoneReopened`, `ProjectUpdated`, `ProjectStatusChanged` (only when the status really changes), `ProjectCreated.CreatedById`, `ProjectResourceAdded`, `ProjectResourceDeleted` (raised by `ProjectResource.Delete`, published after the hard delete).
+- `ActivityRecorder` (Application, `Features/Activities`) handles: `ProjectCreated`, `ProjectUpdated`, `ProjectStatusChanged`, `ProjectMovedToTeam` (team name as title), `ProjectMemberJoined`, `ProjectMemberLeft` (`MemberLeft` or `MemberRemoved`), `ProjectMemberRoleChanged`, `SupervisorJoined`, `SupervisorRemoved` (`SupervisorLeft` or `SupervisorRemoved`), `TaskCreated`, `TaskMoved`, `TaskDeleted` (title read from the soft-deleted row), `MilestoneCreated/Started/Submitted/Reviewed/Reopened` (approved or changes requested), `ProjectResourceAdded/Deleted`, `MeetingScheduled/Cancelled` (project meetings only). Failures are logged; an unsaved entry is detached from the shared DbContext. The Graduation template milestones aren't logged.
+- Realtime: `IBoardNotifier.ActivityAddedAsync` → `ActivityAdded(entry)` on `/hubs/board` to the project's group (members and supervisors). A merged move is pushed again with the same id (clients replace it).
+- `ActivityController` at `/api/v1` (`[Authorize]`):
+  - `GET projects/{projectId}/activity?category=&actorId=&page=&pageSize=`: members (with the owning team's Owner/Admins) and supervisors; public outsiders 403 `Task.NotAllowed`, private outsiders and deleted projects 404.
+  - `GET activity/mine?projectId=&category=&page=&pageSize=`: the projects the caller is a member or supervisor of, or manages through the owning team. Another project's id gives an empty page.
+  - Newest first (`OccurredAt`), `PagedResponse<ActivityEntryResponse>` with `projectName`, `actor`/`targetUser` (id, username, names, photo; never email or phone), the item ids, `title`, `detail`, `count`, `occurredAt` (UTC).
+- Soft-deleted projects keep their entries; both routes hide them. People who leave lose access like the board.
+- Migration `InitialCreate` regenerated (new table `ActivityEntries`, indexes `(ProjectId, OccurredAt)`, `(ProjectId, Category, OccurredAt)`, `TaskId` filtered, `ActorId`).
+- Known gaps: no team log; no entries for task edits, labels, comments, checklist, milestone edits/deletes, meeting edits or invitations; not on public profiles yet (Phase 3 portfolio reads this table for contributions); entries store codes (type, detail), not sentences, so clients write the text.
 
 ### Resources and Files (what was built, Phase 2.5)
 
@@ -176,6 +192,18 @@
 - Deleting a team soft-deletes it and hard-deletes its members and invitations. It is refused (409 `Team.HasProjects`) while the team owns live projects.
 - Not built: team avatar/banner (can reuse `IFileStorage`). Join requests are in the Openings module (2.1).
 
+## Decisions for Activity Log (Phase 2.6, answered 2026-12-20)
+
+1. Workflow: PR #45 (Phase 2.5) was merged first; 2.6 is on a new branch, `feat/phase-2.6-activity-log`, from `main`, with its own PR.
+2. Events logged per project: tasks (created, moved between columns, done, deleted; not small edits, labels or comments), members and supervisors (joined, left or removed, role changed, supervisor joined or left, project moved to a team), milestones (created, started, submitted, approved or changes requested, reopened), the project itself (status changed, details edited), resources (added, deleted) and meetings (scheduled, cancelled). Missing domain events are added for these.
+3. Scope: one log per project, plus a personal feed (`activity/mine`) that merges the projects the user is in. Teams have no log of their own.
+4. Who sees it: project members (including the owning team's Owner/Admins) and supervisors only, like the board. Outsiders: public project → 403, private → 404.
+5. Not shown on public profiles or the portfolio yet (Phase 3 builds that from this data).
+6. Retention: kept forever, no cleanup job.
+7. Realtime: a new `ActivityAdded` event on `/hubs/board`, to the project's group.
+8. Grouping: when the same person moves the same task again within 10 minutes, the existing entry is updated (latest status, count) instead of adding one. Every other event is its own entry.
+9. Deleting a project (soft delete) keeps its entries in the database but hides them from every feed.
+
 ## Decisions for Resources and Files (Phase 2.5, answered 2026-12-14)
 
 1. Workflow: PR #44 (Phase 2.4) was merged first; 2.5 is on a new branch, `feat/phase-2.5-resources`, from `main`, with its own PR.
@@ -318,9 +346,11 @@ Team roles (from the roadmap): `Owner`, `Admin`, `Member`.
 3. ~~2.3 Tasks and Kanban~~
 4. ~~2.4 Milestones, graduation projects, Supervisor~~
 5. ~~2.5 Resources and Files~~
-6. 2.6 Activity Log
+6. ~~2.6 Activity Log~~
 
-**Next:** 2.6 Activity Log (`ActivityEntry` per project: task done, member joined, milestone approved...; feeds the feed and the portfolio). Ask the owner the open questions for it first.
+**Phase 2 is done.**
+
+**Next:** Phase 3, Portfolio and public launch readiness (public portfolio built from the activity log, endorsements, project showcase, moderation, production readiness, deploy; see `docs/ROADMAP.md`). Ask the owner the open questions for it first.
 
 
 ## Conventions in the new code

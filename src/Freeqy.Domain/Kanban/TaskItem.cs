@@ -24,8 +24,12 @@ public enum TaskPriority
 /// <summary>A task was created or its content changed (details, assignees, labels, checklist).</summary>
 public sealed record TaskChanged(Guid TaskId, Guid ProjectId, Guid ChangedById) : IDomainEvent;
 
+/// <summary>A task was added to the board (raised with <see cref="TaskChanged"/>, for the activity log).</summary>
+public sealed record TaskCreated(Guid TaskId, Guid ProjectId, Guid CreatedById, string Title, TaskItemStatus Status) : IDomainEvent;
+
 /// <param name="Position">The task's new 0-based index in <paramref name="Status"/>; the other cards shift around it.</param>
-public sealed record TaskMoved(Guid TaskId, Guid ProjectId, Guid MovedById, TaskItemStatus Status, int Position) : IDomainEvent;
+/// <param name="FromStatus">The column it left (equal to <paramref name="Status"/> when it was only reordered).</param>
+public sealed record TaskMoved(Guid TaskId, Guid ProjectId, Guid MovedById, TaskItemStatus Status, int Position, TaskItemStatus FromStatus) : IDomainEvent;
 
 public sealed record TaskDeleted(Guid TaskId, Guid ProjectId, Guid DeletedById) : IDomainEvent;
 
@@ -200,6 +204,7 @@ public sealed class TaskItem : Entity, IAuditable, ISoftDeletable
             return labelError;
 
         task.Raise(new TaskChanged(task.Id, task.ProjectId, creatorId));
+        task.Raise(new TaskCreated(task.Id, task.ProjectId, creatorId, task.Title, task.Status));
         var added = task._assignees.Select(a => a.UserId).ToList();
         if (added.Count > 0)
             task.Raise(new TaskAssigned(task.Id, task.ProjectId, creatorId, added));
@@ -294,7 +299,7 @@ public sealed class TaskItem : Entity, IAuditable, ISoftDeletable
         }
 
         Renumber(target);
-        Raise(new TaskMoved(Id, ProjectId, actorId, Status, index));
+        Raise(new TaskMoved(Id, ProjectId, actorId, Status, index, source));
         return Result.Success();
     }
 

@@ -1,3 +1,4 @@
+using Freeqy.Domain.Activities;
 using Freeqy.Domain.Catalog;
 using Freeqy.Domain.Files;
 using Freeqy.Domain.Kanban;
@@ -67,6 +68,8 @@ public interface IApplicationDbContext
     DbSet<ProjectResource> ProjectResources { get; }
     DbSet<TaskAttachment> TaskAttachments { get; }
     DbSet<MessageAttachment> MessageAttachments { get; }
+
+    DbSet<ActivityEntry> ActivityEntries { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }
