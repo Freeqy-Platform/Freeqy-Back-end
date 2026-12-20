@@ -67,7 +67,7 @@ public sealed class ActivityRecorder(
     // ---------- Members and supervisors ----------
 
     public ValueTask Handle(ProjectMemberJoined e, CancellationToken cancellationToken) =>
-        Add(e, ActivityEntry.ForMember(e.ProjectId, ActivityType.MemberJoined, e.UserId, null, Now), cancellationToken);
+        Add(e, ActivityEntry.ForMember(e.ProjectId, ActivityType.MemberJoined, e.UserId, null, Now, e.Role.ToString()), cancellationToken);
 
     public ValueTask Handle(ProjectMemberLeft e, CancellationToken cancellationToken) =>
         Add(e, e.RemovedById is { } removedBy

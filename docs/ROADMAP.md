@@ -1,6 +1,6 @@
 # Freeqy Back-end Roadmap
 
-> آخر تحديث: 2026-12-20 (المرحلة 2.6، المرحلة 2 خلصت). المالك: back-end (مطور واحد). الهدف: تجهيز المنصة للنشر العام، وبعدها التوسع للفريلانس.
+> آخر تحديث: 2026-12-21 (المرحلة 3.1 Public Portfolio). المالك: back-end (مطور واحد). الهدف: تجهيز المنصة للنشر العام، وبعدها التوسع للفريلانس.
 
 ## الرؤية
 
@@ -162,8 +162,10 @@ tests/
 
 ## المرحلة 3: Portfolio وتجهيز النشر العام (2-3 أسابيع)
 
+التقسيم: 3.1 Public Portfolio، و3.2 Endorsements و Showcase، و3.3 Moderation و Trust، و3.4 Production readiness، و3.5 Deploy. كل مرحلة فرعية ليها برانش و PR.
+
 - **Public Portfolio:**
-  - صفحة public للمستخدم (slug)، فيها المشاريع المكتملة، والدور، والمساهمة (عدد الـ tasks والـ milestones)، والـ technologies.
+  - [x] صفحة public للمستخدم بالـ username (من غير تسجيل دخول)، فيها المشاريع الـ public (Active و Completed)، والدور (الحالي أو الأخير)، والمساهمة من الـ Activity Log (tasks اتعملت وخلصت، milestones اتسلّمت واتعملها approve، وعدد الـ activity)، والـ technologies، وقائمة منفصلة للمشاريع اللي كان Supervisor عليها. المستخدم يقدر يخبّي مشروع أو يخلي الـ portfolio كله private. ✅ (3.1، التفاصيل في `docs/HANDOFF.md`)
   - Endorsement من الـ Lead أو الـ Supervisor على مساهمة العضو.
   - صفحة Showcase للمشروع المكتمل: وصف، صور، لينك demo و repo.
 - **Moderation و Trust:** report (مستخدم، مشروع، رسالة)، و block بين المستخدمين، و admin dashboard endpoints، و rate limits مراجعة.

@@ -1183,6 +1183,30 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                     b.ToTable("OpeningSkills", (string)null);
                 });
 
+            modelBuilder.Entity("Freeqy.Domain.Portfolios.PortfolioHiddenProject", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("HiddenAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("UserId", "ProjectId")
+                        .IsUnique();
+
+                    b.ToTable("PortfolioHiddenProjects", (string)null);
+                });
+
             modelBuilder.Entity("Freeqy.Domain.Projects.Project", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1738,6 +1762,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
 
                     b.Property<int?>("GraduationYear")
                         .HasColumnType("int");
+
+                    b.Property<bool>("IsPortfolioPrivate")
+                        .HasColumnType("bit");
 
                     b.Property<bool>("IsStudent")
                         .HasColumnType("bit");
@@ -2313,6 +2340,21 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("SkillId")
                         .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Freeqy.Domain.Portfolios.PortfolioHiddenProject", b =>
+                {
+                    b.HasOne("Freeqy.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("Freeqy.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
