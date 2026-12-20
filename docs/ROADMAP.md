@@ -1,6 +1,6 @@
 # Freeqy Back-end Roadmap
 
-> آخر تحديث: 2026-12-14 (المرحلة 2.5). المالك: back-end (مطور واحد). الهدف: تجهيز المنصة للنشر العام، وبعدها التوسع للفريلانس.
+> آخر تحديث: 2026-12-20 (المرحلة 2.6، المرحلة 2 خلصت). المالك: back-end (مطور واحد). الهدف: تجهيز المنصة للنشر العام، وبعدها التوسع للفريلانس.
 
 ## الرؤية
 
@@ -151,9 +151,12 @@ tests/
 - [x] مسح المشروع بيمسح ملفاته، والـ Archived/Completed بيخليها read-only.
 - التفاصيل والقرارات في `docs/HANDOFF.md`.
 
-### 2.6 Activity Log
+### 2.6 Activity Log ✅
 
-- `ActivityEntry` لكل مشروع (task done، member joined، milestone approved). بيغذي الـ feed والـ portfolio.
+- [x] `ActivityEntry` لكل مشروع بيتبني من الـ domain events: الـ Tasks (اتعملت، اتحركت، خلصت، اتمسحت)، الأعضاء والـ Supervisors (دخول، خروج، شيل، تغيير دور)، الـ Milestones (اتعملت، بدأت، اتسلّمت، Approve أو تعديلات، اتفتحت تاني)، المشروع (اتعمل، اتعدّل، تغيير status، اتنقل لـ Team)، الـ Resources، والـ Meetings.
+- [x] `GET projects/{id}/activity` للأعضاء والـ Supervisor بس (public 403، private 404)، و`GET activity/mine` feed شخصي لكل مشاريعي، مع فلتر بالـ category والـ actor وpagination.
+- [x] حركة نفس الـ task من نفس الشخص خلال 10 دقايق بتتدمج في entry واحدة. Realtime بـ `ActivityAdded` على `/hubs/board`. الاحتفاظ دايماً، والمشروع الممسوح الـ activity بتاعته بتستخبى.
+- التفاصيل والقرارات في `docs/HANDOFF.md`. **المرحلة 2 خلصت.**
 
 ---
 

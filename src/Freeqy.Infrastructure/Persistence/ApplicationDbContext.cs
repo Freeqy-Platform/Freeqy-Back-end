@@ -1,4 +1,5 @@
 using Freeqy.Application.Abstractions.Data;
+using Freeqy.Domain.Activities;
 using Freeqy.Domain.Catalog;
 using Freeqy.Domain.Files;
 using Freeqy.Domain.Kanban;
@@ -67,6 +68,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<ProjectResource> ProjectResources => Set<ProjectResource>();
     public DbSet<TaskAttachment> TaskAttachments => Set<TaskAttachment>();
     public DbSet<MessageAttachment> MessageAttachments => Set<MessageAttachment>();
+    public DbSet<ActivityEntry> ActivityEntries => Set<ActivityEntry>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

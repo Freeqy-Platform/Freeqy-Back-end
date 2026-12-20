@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Freeqy.Application.Features.Activities;
 using Freeqy.Application.Features.Kanban;
 using Freeqy.Domain.Kanban;
 using Mediator;
@@ -26,6 +27,9 @@ public interface IBoardClient
 
     /// <summary>Sent to the user: they are no longer a member, so the board stopped sending them events.</summary>
     Task RemovedFromBoard(Guid projectId);
+
+    /// <summary>A new line in the project's activity log. A merged task move comes again with the same id: replace it.</summary>
+    Task ActivityAdded(ActivityEntryResponse entry);
 }
 
 /// <summary>
@@ -99,6 +103,9 @@ public sealed class SignalRBoardNotifier(IHubContext<BoardHub, IBoardClient> hub
 
     public Task LabelsChangedAsync(Guid projectId, CancellationToken cancellationToken) =>
         hub.Clients.Group(BoardHub.GroupName(projectId)).LabelsChanged(projectId);
+
+    public Task ActivityAddedAsync(ActivityEntryResponse entry, CancellationToken cancellationToken) =>
+        hub.Clients.Group(BoardHub.GroupName(entry.ProjectId)).ActivityAdded(entry);
 
     public async Task MemberRemovedAsync(Guid projectId, Guid userId, CancellationToken cancellationToken)
     {

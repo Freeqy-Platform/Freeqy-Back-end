@@ -64,7 +64,12 @@ public sealed record ProjectMemberRoleChanged(Guid ProjectId, Guid UserId, Proje
 
 public sealed record ProjectMovedToTeam(Guid ProjectId, Guid FromUserId, Guid TeamId) : IDomainEvent;
 
-public sealed record ProjectCreated(Guid ProjectId) : IDomainEvent;
+public sealed record ProjectCreated(Guid ProjectId, Guid CreatedById) : IDomainEvent;
+
+/// <summary>The project's details (name, description, visibility, type, dates, category, technologies) were edited.</summary>
+public sealed record ProjectUpdated(Guid ProjectId, Guid UpdatedById) : IDomainEvent;
+
+public sealed record ProjectStatusChanged(Guid ProjectId, Guid ChangedById, ProjectStatus FromStatus, ProjectStatus Status) : IDomainEvent;
 
 /// <summary>The user left (<paramref name="RemovedById"/> is null) or was removed by someone else.</summary>
 public sealed record ProjectMemberLeft(Guid ProjectId, Guid UserId, Guid? RemovedById = null) : IDomainEvent;
@@ -159,7 +164,7 @@ public sealed partial class Project : Entity, IAuditable, ISoftDeletable
         var project = new Project { OwnerType = ProjectOwnerType.User, OwnerUserId = ownerId, Status = ProjectStatus.Planning };
         project.SetDetails(details);
         project._members.Add(ProjectMember.Create(project.Id, ownerId, ProjectRole.Owner, now));
-        project.Raise(new ProjectCreated(project.Id));
+        project.Raise(new ProjectCreated(project.Id, ownerId));
         return project;
     }
 
@@ -172,7 +177,7 @@ public sealed partial class Project : Entity, IAuditable, ISoftDeletable
         var project = new Project { OwnerType = ProjectOwnerType.Team, OwnerTeamId = team.Id, Status = ProjectStatus.Planning };
         project.SetDetails(details);
         project._members.Add(ProjectMember.Create(project.Id, creatorId, ProjectRole.Lead, now));
-        project.Raise(new ProjectCreated(project.Id));
+        project.Raise(new ProjectCreated(project.Id, creatorId));
         return project;
     }
 
@@ -209,15 +214,22 @@ public sealed partial class Project : Entity, IAuditable, ISoftDeletable
             return ProjectErrors.NotAllowed;
 
         SetDetails(details);
+        Raise(new ProjectUpdated(Id, actor.UserId));
         return Result.Success();
     }
 
+    /// <summary>Setting the current status again changes nothing and raises no event.</summary>
     public Result ChangeStatus(ProjectActor actor, ProjectStatus status)
     {
         if (!actor.CanManage)
             return ProjectErrors.NotAllowed;
 
+        if (status == Status)
+            return Result.Success();
+
+        var from = Status;
         Status = status;
+        Raise(new ProjectStatusChanged(Id, actor.UserId, from, status));
         return Result.Success();
     }
 

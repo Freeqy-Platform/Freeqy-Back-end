@@ -12,6 +12,10 @@ public enum ResourceKind
     File = 2
 }
 
+public sealed record ProjectResourceAdded(Guid ResourceId, Guid ProjectId, Guid AddedById, ResourceKind Kind, string Title) : IDomainEvent;
+
+public sealed record ProjectResourceDeleted(Guid ResourceId, Guid ProjectId, Guid DeletedById, ResourceKind Kind, string Title) : IDomainEvent;
+
 /// <summary>
 /// A link or a file shared in a project. Rules:
 /// <list type="bullet">
@@ -66,6 +70,7 @@ public sealed class ProjectResource : Entity, IAuditable
 
         var resource = new ProjectResource { ProjectId = scope.ProjectId, Kind = ResourceKind.Link, CreatedById = actorId, Url = url.Trim() };
         resource.SetText(title, description);
+        resource.Raise(new ProjectResourceAdded(resource.Id, resource.ProjectId, actorId, resource.Kind, resource.Title));
         return resource;
     }
 
@@ -87,6 +92,7 @@ public sealed class ProjectResource : Entity, IAuditable
             SizeBytes = file.SizeBytes
         };
         resource.SetText(string.IsNullOrWhiteSpace(title) ? file.FileName : title, description);
+        resource.Raise(new ProjectResourceAdded(resource.Id, resource.ProjectId, actorId, resource.Kind, resource.Title));
         return resource;
     }
 
@@ -108,8 +114,15 @@ public sealed class ProjectResource : Entity, IAuditable
         return Result.Success();
     }
 
-    public Result Delete(BoardScope scope, Guid actorId) =>
-        CheckCanEdit(scope, actorId) is { } denied ? denied : Result.Success();
+    /// <summary>The handler removes the row (hard delete); the event still goes out once it's saved.</summary>
+    public Result Delete(BoardScope scope, Guid actorId)
+    {
+        if (CheckCanEdit(scope, actorId) is { } denied)
+            return denied;
+
+        Raise(new ProjectResourceDeleted(Id, ProjectId, actorId, Kind, Title));
+        return Result.Success();
+    }
 
     private Error? CheckCanEdit(BoardScope scope, Guid actorId) =>
         !scope.IsMember(actorId) ? TaskErrors.NotAllowed

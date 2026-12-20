@@ -1,5 +1,6 @@
 using FluentValidation;
 using Freeqy.Application.Abstractions.Data;
+using Freeqy.Application.Features.Activities;
 using Freeqy.Application.Features.Projects;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Kanban;
@@ -92,6 +93,9 @@ public interface IBoardNotifier
 
     /// <summary>The user lost access to the board: their connections leave its group.</summary>
     Task MemberRemovedAsync(Guid projectId, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>A new activity entry, or a merged one again (same id, updated).</summary>
+    Task ActivityAddedAsync(ActivityEntryResponse entry, CancellationToken cancellationToken);
 }
 
 /// <summary>What create/update requests carry. <see cref="DueDate"/> takes an offset and is stored in UTC.</summary>
