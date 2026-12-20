@@ -139,6 +139,17 @@ public sealed class MergeSkillCommandHandler(IApplicationDbContext db)
         db.OpeningSkills.RemoveRange(openingLinks);
         db.OpeningSkills.AddRange(openingIds.Except(openingsWithTarget).Select(id => Domain.Openings.OpeningSkill.Create(id, target.Id)));
 
+        // Endorsements too
+        var endorsementLinks = await db.EndorsementSkills.Where(es => es.SkillId == source.Id).ToListAsync(cancellationToken);
+        var endorsementIds = endorsementLinks.Select(l => l.EndorsementId).ToList();
+        var endorsementsWithTarget = await db.EndorsementSkills
+            .Where(es => es.SkillId == target.Id && endorsementIds.Contains(es.EndorsementId))
+            .Select(es => es.EndorsementId)
+            .ToListAsync(cancellationToken);
+        db.EndorsementSkills.RemoveRange(endorsementLinks);
+        db.EndorsementSkills.AddRange(endorsementIds.Except(endorsementsWithTarget)
+            .Select(id => Domain.Endorsements.EndorsementSkill.Create(id, target.Id)));
+
         db.Skills.Remove(source);
 
         await db.SaveChangesAsync(cancellationToken);

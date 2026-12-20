@@ -1,6 +1,6 @@
 # Freeqy Back-end Roadmap
 
-> آخر تحديث: 2026-12-21 (المرحلة 3.1 Public Portfolio). المالك: back-end (مطور واحد). الهدف: تجهيز المنصة للنشر العام، وبعدها التوسع للفريلانس.
+> آخر تحديث: 2026-12-21 (المرحلة 3.2 Endorsements و Project Showcase). المالك: back-end (مطور واحد). الهدف: تجهيز المنصة للنشر العام، وبعدها التوسع للفريلانس.
 
 ## الرؤية
 
@@ -166,8 +166,8 @@ tests/
 
 - **Public Portfolio:**
   - [x] صفحة public للمستخدم بالـ username (من غير تسجيل دخول)، فيها المشاريع الـ public (Active و Completed)، والدور (الحالي أو الأخير)، والمساهمة من الـ Activity Log (tasks اتعملت وخلصت، milestones اتسلّمت واتعملها approve، وعدد الـ activity)، والـ technologies، وقائمة منفصلة للمشاريع اللي كان Supervisor عليها. المستخدم يقدر يخبّي مشروع أو يخلي الـ portfolio كله private. ✅ (3.1، التفاصيل في `docs/HANDOFF.md`)
-  - Endorsement من الـ Lead أو الـ Supervisor على مساهمة العضو.
-  - صفحة Showcase للمشروع المكتمل: وصف، صور، لينك demo و repo.
+  - [x] Endorsement من الـ Owner/Lead أو الـ Supervisor على مساهمة العضو في مشروع Active أو Completed: نص (20-1000 حرف) ولحد 3 skills، واحد لكل كاتب وعضو ومشروع. العضو يوافق أو يرفض، ويقدر يخبّي اللي وافق عليه. الكاتب يعدّل (يرجع للموافقة) أو يمسح. يظهر في الـ portfolio (مش للمشاريع الـ private)، وعدده في الـ public profile، وفيه notifications. ✅ (3.2)
+  - [x] صفحة Showcase للمشروع المكتمل (anonymous): ملخص ووصف markdown، لينك demo و repo ولحد 5 لينكات تانية، لحد 8 صور public بترتيب و cover، والأعضاء بأدوارهم ومساهماتهم. الـ Owner/Lead يعدّلوها وينشروها، وبتظهر بس لما المشروع يبقى Public و Completed. مسح المشروع بيمسحها بصورها، والـ portfolio بيربط بيها. ✅ (3.2، التفاصيل في `docs/HANDOFF.md`)
 - **Moderation و Trust:** report (مستخدم، مشروع، رسالة)، و block بين المستخدمين، و admin dashboard endpoints، و rate limits مراجعة.
 - **Production readiness:**
   - Secrets في env أو Key Vault.

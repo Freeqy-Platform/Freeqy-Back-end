@@ -74,7 +74,13 @@ public enum NotificationType
     MilestoneReviewed = 29,
 
     /// <summary>To the managers, once, about a day before an unapproved milestone is due.</summary>
-    MilestoneDueSoon = 30
+    MilestoneDueSoon = 30,
+
+    /// <summary>To a member endorsed on a project (a new endorsement, or an edited one waiting again for an answer).</summary>
+    EndorsementReceived = 31,
+
+    /// <summary>To the writer when the endorsed member accepts the endorsement.</summary>
+    EndorsementAccepted = 32
 }
 
 public static class NotificationTypes
@@ -112,6 +118,7 @@ public sealed class Notification : Entity
     public Guid? JoinRequestId { get; private set; }
     public Guid? TaskId { get; private set; }
     public Guid? MilestoneId { get; private set; }
+    public Guid? EndorsementId { get; private set; }
 
     public string Title { get; private set; } = string.Empty;
     public string Body { get; private set; } = string.Empty;
@@ -143,6 +150,7 @@ public sealed class Notification : Entity
             JoinRequestId = content.JoinRequestId,
             TaskId = content.TaskId,
             MilestoneId = content.MilestoneId,
+            EndorsementId = content.EndorsementId,
             Title = Truncate(content.Title, TitleMaxLength),
             Body = Truncate(content.Body, BodyMaxLength),
             Count = 1,
@@ -194,7 +202,8 @@ public sealed record NotificationContent(
     Guid? OpeningId = null,
     Guid? JoinRequestId = null,
     Guid? TaskId = null,
-    Guid? MilestoneId = null);
+    Guid? MilestoneId = null,
+    Guid? EndorsementId = null);
 
 /// <summary>A type the user turned off. No row means the type is on.</summary>
 public sealed class NotificationPreference : Entity

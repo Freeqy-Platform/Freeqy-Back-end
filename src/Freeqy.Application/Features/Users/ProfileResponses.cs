@@ -1,4 +1,5 @@
 using Freeqy.Application.Abstractions.Data;
+using Freeqy.Application.Features.Endorsements;
 using Freeqy.Domain.Catalog;
 using Freeqy.Domain.Users;
 using Microsoft.EntityFrameworkCore;
@@ -20,7 +21,10 @@ public sealed record CertificateResponse(
 
 public sealed record SocialLinkResponse(SocialPlatform Platform, string Url);
 
-/// <summary>What anyone can see. Never contains the email or phone number.</summary>
+/// <summary>
+/// What anyone can see. Never contains the email or phone number. <paramref name="EndorsementCount"/>: the endorsements
+/// the public portfolio shows (0 when the portfolio is private).
+/// </summary>
 public sealed record PublicProfileResponse(
     Guid Id,
     string UserName,
@@ -39,7 +43,8 @@ public sealed record PublicProfileResponse(
     IReadOnlyList<EducationResponse> Education,
     IReadOnlyList<CertificateResponse> Certificates,
     IReadOnlyList<SocialLinkResponse> SocialLinks,
-    DateTime MemberSince);
+    DateTime MemberSince,
+    int EndorsementCount = 0);
 
 /// <summary>Private account data, only returned to the owner.</summary>
 public sealed record AccountResponse(string Email, bool EmailConfirmed, string? PhoneNumber, IReadOnlyList<string> Roles);
@@ -78,6 +83,10 @@ internal static class ProfileReader
                 .Select(t => new TrackSummary(t.Id, t.Name))
                 .FirstOrDefaultAsync(cancellationToken);
 
+        var endorsementCount = user.IsPortfolioPrivate
+            ? 0
+            : await EndorsementQueries.PubliclyShown(db).CountAsync(e => e.EndorsedUserId == user.Id, cancellationToken);
+
         return new PublicProfileResponse(
             user.Id,
             user.UserName!,
@@ -105,7 +114,8 @@ internal static class ProfileReader
                 .OrderBy(l => l.Platform)
                 .Select(l => new SocialLinkResponse(l.Platform, l.Url))
                 .ToList(),
-            user.CreatedAt);
+            user.CreatedAt,
+            endorsementCount);
     }
 
     public static IQueryable<User> WithProfileSections(this IQueryable<User> users) =>

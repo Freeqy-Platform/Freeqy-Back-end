@@ -1,5 +1,6 @@
 using Freeqy.Domain.Activities;
 using Freeqy.Domain.Catalog;
+using Freeqy.Domain.Endorsements;
 using Freeqy.Domain.Files;
 using Freeqy.Domain.Kanban;
 using Freeqy.Domain.Meetings;
@@ -9,6 +10,7 @@ using Freeqy.Domain.Notifications;
 using Freeqy.Domain.Openings;
 using Freeqy.Domain.Portfolios;
 using Freeqy.Domain.Projects;
+using Freeqy.Domain.Showcases;
 using Freeqy.Domain.Teams;
 using Freeqy.Domain.Users;
 using Microsoft.EntityFrameworkCore;
@@ -73,6 +75,13 @@ public interface IApplicationDbContext
     DbSet<ActivityEntry> ActivityEntries { get; }
 
     DbSet<PortfolioHiddenProject> PortfolioHiddenProjects { get; }
+
+    DbSet<Endorsement> Endorsements { get; }
+    DbSet<EndorsementSkill> EndorsementSkills { get; }
+
+    DbSet<ProjectShowcase> ProjectShowcases { get; }
+    DbSet<ShowcaseImage> ShowcaseImages { get; }
+    DbSet<ShowcaseLink> ShowcaseLinks { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

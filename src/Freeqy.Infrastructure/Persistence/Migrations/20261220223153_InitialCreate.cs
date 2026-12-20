@@ -283,6 +283,7 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                     JoinRequestId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     TaskId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     MilestoneId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    EndorsementId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     Title = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
                     Body = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: false),
                     Count = table.Column<int>(type: "int", nullable: false),
@@ -586,6 +587,42 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "Endorsements",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ProjectId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    AuthorId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    EndorsedUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    AuthorRole = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+                    Text = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: false),
+                    Status = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+                    IsHidden = table.Column<bool>(type: "bit", nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    RespondedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Endorsements", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_Endorsements_Projects_ProjectId",
+                        column: x => x.ProjectId,
+                        principalTable: "Projects",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_Endorsements_Users_AuthorId",
+                        column: x => x.AuthorId,
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_Endorsements_Users_EndorsedUserId",
+                        column: x => x.EndorsedUserId,
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "Meetings",
                 columns: table => new
                 {
@@ -824,6 +861,31 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "ProjectShowcases",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ProjectId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Summary = table.Column<string>(type: "nvarchar(300)", maxLength: 300, nullable: true),
+                    Body = table.Column<string>(type: "nvarchar(max)", maxLength: 10000, nullable: true),
+                    DemoUrl = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
+                    RepoUrl = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
+                    IsPublished = table.Column<bool>(type: "bit", nullable: false),
+                    PublishedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ProjectShowcases", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_ProjectShowcases_Projects_ProjectId",
+                        column: x => x.ProjectId,
+                        principalTable: "Projects",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "ProjectSupervisors",
                 columns: table => new
                 {
@@ -1009,6 +1071,29 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "EndorsementSkills",
+                columns: table => new
+                {
+                    EndorsementId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    SkillId = table.Column<Guid>(type: "uniqueidentifier", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_EndorsementSkills", x => new { x.EndorsementId, x.SkillId });
+                    table.ForeignKey(
+                        name: "FK_EndorsementSkills_Endorsements_EndorsementId",
+                        column: x => x.EndorsementId,
+                        principalTable: "Endorsements",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_EndorsementSkills_Skills_SkillId",
+                        column: x => x.SkillId,
+                        principalTable: "Skills",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "MeetingAttendees",
                 columns: table => new
                 {
@@ -1180,6 +1265,57 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                         column: x => x.SkillId,
                         principalTable: "Skills",
                         principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
+                name: "ShowcaseImages",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ShowcaseId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    StorageKey = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: false),
+                    Url = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: false),
+                    Caption = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: true),
+                    Position = table.Column<int>(type: "int", nullable: false),
+                    IsCover = table.Column<bool>(type: "bit", nullable: false),
+                    UploadedById = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ShowcaseImages", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_ShowcaseImages_ProjectShowcases_ShowcaseId",
+                        column: x => x.ShowcaseId,
+                        principalTable: "ProjectShowcases",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_ShowcaseImages_Users_UploadedById",
+                        column: x => x.UploadedById,
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
+                name: "ShowcaseLinks",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ShowcaseId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Label = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                    Url = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: false),
+                    Position = table.Column<int>(type: "int", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ShowcaseLinks", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_ShowcaseLinks_ProjectShowcases_ShowcaseId",
+                        column: x => x.ShowcaseId,
+                        principalTable: "ProjectShowcases",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
                 });
 
             migrationBuilder.CreateTable(
@@ -1450,6 +1586,27 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 filter: "[Type] = 'Team'");
 
             migrationBuilder.CreateIndex(
+                name: "IX_Endorsements_AuthorId_CreatedAt",
+                table: "Endorsements",
+                columns: new[] { "AuthorId", "CreatedAt" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Endorsements_EndorsedUserId_Status",
+                table: "Endorsements",
+                columns: new[] { "EndorsedUserId", "Status" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Endorsements_ProjectId_AuthorId_EndorsedUserId",
+                table: "Endorsements",
+                columns: new[] { "ProjectId", "AuthorId", "EndorsedUserId" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_EndorsementSkills_SkillId",
+                table: "EndorsementSkills",
+                column: "SkillId");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_JoinRequests_ApplicantId_CreatedAt",
                 table: "JoinRequests",
                 columns: new[] { "ApplicantId", "CreatedAt" });
@@ -1690,6 +1847,12 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 columns: new[] { "Visibility", "Status", "CreatedAt" });
 
             migrationBuilder.CreateIndex(
+                name: "IX_ProjectShowcases_ProjectId",
+                table: "ProjectShowcases",
+                column: "ProjectId",
+                unique: true);
+
+            migrationBuilder.CreateIndex(
                 name: "IX_ProjectSupervisors_InvitedById",
                 table: "ProjectSupervisors",
                 column: "InvitedById");
@@ -1720,6 +1883,21 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 name: "IX_RefreshTokens_UserId_RevokedAt",
                 table: "RefreshTokens",
                 columns: new[] { "UserId", "RevokedAt" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ShowcaseImages_ShowcaseId_Position",
+                table: "ShowcaseImages",
+                columns: new[] { "ShowcaseId", "Position" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ShowcaseImages_UploadedById",
+                table: "ShowcaseImages",
+                column: "UploadedById");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ShowcaseLinks_ShowcaseId_Position",
+                table: "ShowcaseLinks",
+                columns: new[] { "ShowcaseId", "Position" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_Skills_NormalizedName",
@@ -1960,6 +2138,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 name: "ConversationParticipants");
 
             migrationBuilder.DropTable(
+                name: "EndorsementSkills");
+
+            migrationBuilder.DropTable(
                 name: "JoinRequests");
 
             migrationBuilder.DropTable(
@@ -2005,6 +2186,12 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 name: "RefreshTokens");
 
             migrationBuilder.DropTable(
+                name: "ShowcaseImages");
+
+            migrationBuilder.DropTable(
+                name: "ShowcaseLinks");
+
+            migrationBuilder.DropTable(
                 name: "SupervisorInvitations");
 
             migrationBuilder.DropTable(
@@ -2044,6 +2231,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 name: "AspNetRoles");
 
             migrationBuilder.DropTable(
+                name: "Endorsements");
+
+            migrationBuilder.DropTable(
                 name: "Meetings");
 
             migrationBuilder.DropTable(
@@ -2054,6 +2244,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
 
             migrationBuilder.DropTable(
                 name: "Technologies");
+
+            migrationBuilder.DropTable(
+                name: "ProjectShowcases");
 
             migrationBuilder.DropTable(
                 name: "TaskLabels");

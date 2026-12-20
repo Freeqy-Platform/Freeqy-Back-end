@@ -2,8 +2,10 @@ using FluentValidation;
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
+using Freeqy.Application.Features.Endorsements;
 using Freeqy.Domain.Activities;
 using Freeqy.Domain.Common;
+using Freeqy.Domain.Endorsements;
 using Freeqy.Domain.Portfolios;
 using Freeqy.Domain.Projects;
 using Freeqy.Domain.Teams;
@@ -33,7 +35,8 @@ public sealed record PortfolioResponse(
     PortfolioTotalsResponse Totals,
     List<PortfolioProjectResponse> Projects,
     List<SupervisedProjectResponse> Supervised,
-    List<PortfolioTechnologyResponse> Technologies);
+    List<PortfolioTechnologyResponse> Technologies,
+    List<PortfolioEndorsementResponse> Endorsements);
 
 /// <summary>Sums over the member projects shown (hidden ones are left out of the public view).</summary>
 public sealed record PortfolioTotalsResponse(
@@ -43,11 +46,14 @@ public sealed record PortfolioTotalsResponse(
     int TasksCreated,
     int MilestonesSubmitted,
     int MilestonesApproved,
-    int SupervisedProjects);
+    int SupervisedProjects,
+    int Endorsements);
 
 /// <summary>
 /// A project the user is or was a member of. <paramref name="Role"/> is the current role, or the last one for
 /// former members. <paramref name="Team"/> is set only for a project owned by a public team.
+/// <paramref name="Endorsements"/>: the accepted endorsements of the user on this project.
+/// <paramref name="HasShowcase"/>: the project's showcase is live (<paramref name="ShowcaseCoverUrl"/> is its cover image).
 /// </summary>
 public sealed record PortfolioProjectResponse(
     Guid ProjectId,
@@ -63,7 +69,10 @@ public sealed record PortfolioProjectResponse(
     PortfolioTeamResponse? Team,
     List<PortfolioTechnologyRefResponse> Technologies,
     ContributionResponse Contribution,
-    bool IsHidden);
+    bool IsHidden,
+    List<PortfolioEndorsementResponse> Endorsements,
+    bool HasShowcase,
+    string? ShowcaseCoverUrl);
 
 /// <summary>
 /// Counted from the activity log. <paramref name="TasksCompleted"/>: distinct tasks the user moved to Done.
@@ -86,9 +95,32 @@ public sealed record SupervisedProjectResponse(
     PortfolioTeamResponse? Team,
     List<PortfolioTechnologyRefResponse> Technologies,
     int MilestonesReviewed,
-    bool IsHidden);
+    bool IsHidden,
+    bool HasShowcase,
+    string? ShowcaseCoverUrl);
 
 public sealed record PortfolioTeamResponse(Guid TeamId, string Name);
+
+/// <summary>
+/// An accepted endorsement on a portfolio project. <paramref name="IsHidden"/> is only ever true on the owner's view
+/// (the endorsement or its project is hidden).
+/// </summary>
+public sealed record PortfolioEndorsementResponse(
+    Guid Id,
+    Guid ProjectId,
+    string ProjectName,
+    EndorsementPersonResponse Author,
+    EndorserRole AuthorRole,
+    string Text,
+    IReadOnlyList<EndorsementSkillResponse> Skills,
+    DateTime CreatedAt,
+    DateTime? UpdatedAt,
+    bool IsHidden);
+
+/// <summary>A current or former member of one project, with what the log credits them for.</summary>
+internal sealed record ProjectMemberContribution(
+    Guid UserId, string UserName, string FirstName, string LastName, string? PhotoUrl, ProjectRole Role, bool IsCurrentMember,
+    ContributionResponse Contribution);
 
 public sealed record PortfolioTechnologyRefResponse(Guid TechnologyId, string Name);
 
@@ -367,6 +399,33 @@ internal static class PortfolioReader
             .Select(g => new { ProjectId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(r => r.ProjectId, r => r.Count, cancellationToken);
 
+        // Accepted endorsements on the member projects shown, by writers who aren't blocked
+        var endorsementRows = memberIds.Count == 0
+            ? []
+            : await db.Endorsements.AsNoTracking().Include(e => e.Skills)
+                .Where(e => e.EndorsedUserId == userId && e.Status == EndorsementStatus.Accepted && memberIds.Contains(e.ProjectId) &&
+                            (ownerView || !e.IsHidden) &&
+                            db.Users.Any(u => u.Id == e.AuthorId && u.BlockedAt == null))
+                .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id)
+                .ToListAsync(cancellationToken);
+        var authors = await EndorsementReader.PeopleAsync(db, endorsementRows.Select(e => e.AuthorId).Distinct().ToList(), cancellationToken);
+        var skillNames = await EndorsementReader.SkillNamesAsync(db, endorsementRows, cancellationToken);
+        var projectNames = projects.ToDictionary(p => p.Id, p => p.Name);
+        var endorsements = endorsementRows.Select(e => new PortfolioEndorsementResponse(
+            e.Id, e.ProjectId, projectNames[e.ProjectId], authors[e.AuthorId], e.AuthorRole, e.Text,
+            EndorsementReader.SkillsOf(e, skillNames), e.CreatedAt, e.UpdatedAt, e.IsHidden || hidden.Contains(e.ProjectId))).ToList();
+        var endorsementsByProject = endorsements.ToLookup(e => e.ProjectId);
+
+        // Live showcases: published, on a Completed project (every project here is Public)
+        var completedIds = projects.Where(p => p.Status == ProjectStatus.Completed).Select(p => p.Id).ToList();
+        var showcaseCovers = completedIds.Count == 0
+            ? []
+            : (await db.ProjectShowcases.AsNoTracking()
+                .Where(s => completedIds.Contains(s.ProjectId) && s.IsPublished)
+                .Select(s => new { s.ProjectId, Cover = s.Images.Where(i => i.IsCover).Select(i => i.Url).FirstOrDefault() })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(s => s.ProjectId, s => s.Cover);
+
         PortfolioTeamResponse? TeamOf(ShownProject p) =>
             p.OwnerTeamId is { } teamId && teams.TryGetValue(teamId, out var name) ? new PortfolioTeamResponse(teamId, name) : null;
 
@@ -386,13 +445,14 @@ internal static class PortfolioReader
                 p.Id, p.Name, p.Description, p.Status, p.Type, categories.GetValueOrDefault(p.CategoryId),
                 p.StartDate, p.EndDate,
                 isCurrent ? currentRole : PortfolioRules.LastRole(roleEntries[p.Id], userId),
-                isCurrent, TeamOf(p), technologies[p.Id].ToList(), contribution, hidden.Contains(p.Id));
+                isCurrent, TeamOf(p), technologies[p.Id].ToList(), contribution, hidden.Contains(p.Id),
+                endorsementsByProject[p.Id].ToList(), showcaseCovers.ContainsKey(p.Id), showcaseCovers.GetValueOrDefault(p.Id));
         }).ToList();
 
         var supervisedProjects = projects.Where(p => candidates.IsSupervisedProject(p.Id)).Select(p => new SupervisedProjectResponse(
             p.Id, p.Name, p.Description, p.Status, p.Type, categories.GetValueOrDefault(p.CategoryId),
             p.StartDate, p.EndDate, candidates.CurrentSupervised.Contains(p.Id), TeamOf(p), technologies[p.Id].ToList(),
-            reviews.GetValueOrDefault(p.Id), hidden.Contains(p.Id))).ToList();
+            reviews.GetValueOrDefault(p.Id), hidden.Contains(p.Id), showcaseCovers.ContainsKey(p.Id), showcaseCovers.GetValueOrDefault(p.Id))).ToList();
 
         // Totals and technologies describe what the reader sees: hidden projects don't count on the owner's view either
         var counted = memberProjects.Where(p => !p.IsHidden).ToList();
@@ -403,7 +463,8 @@ internal static class PortfolioReader
             counted.Sum(p => p.Contribution.TasksCreated),
             counted.Sum(p => p.Contribution.MilestonesSubmitted),
             counted.Sum(p => p.Contribution.MilestonesApproved),
-            supervisedProjects.Count(p => !p.IsHidden));
+            supervisedProjects.Count(p => !p.IsHidden),
+            endorsements.Count(e => !e.IsHidden));
 
         var stack = counted
             .SelectMany(p => p.Technologies)
@@ -416,6 +477,83 @@ internal static class PortfolioReader
             user.Id, user.UserName ?? string.Empty, user.FirstName, user.LastName, user.PhotoUrl, user.BannerPhotoUrl, user.Summary,
             user.University, user.Faculty, user.GraduationYear,
             ownerView && user.IsPortfolioPrivate,
-            totals, memberProjects, supervisedProjects, stack);
+            totals, memberProjects, supervisedProjects, stack, endorsements);
+    }
+
+    /// <summary>
+    /// The current and former members of one project with their role and contribution, for its showcase. Members with a
+    /// private portfolio, a blocked or unconfirmed account, or who hid the project from their portfolio are left out.
+    /// Current members first, then by role (Owner, Lead, Member), then by activity.
+    /// </summary>
+    public static async Task<List<ProjectMemberContribution>> ProjectMembersAsync(
+        IApplicationDbContext db, Guid projectId, CancellationToken cancellationToken)
+    {
+        var current = await db.ProjectMembers.AsNoTracking()
+            .Where(m => m.ProjectId == projectId)
+            .ToDictionaryAsync(m => m.UserId, m => m.Role, cancellationToken);
+
+        var former = (await db.ActivityEntries.AsNoTracking()
+                .Where(e => e.ProjectId == projectId && (e.Type == ActivityType.MemberLeft || e.Type == ActivityType.MemberRemoved))
+                .Select(e => e.Type == ActivityType.MemberLeft ? e.ActorId : e.TargetUserId!.Value)
+                .Distinct()
+                .ToListAsync(cancellationToken))
+            .Where(id => !current.ContainsKey(id))
+            .ToList();
+
+        var ids = current.Keys.Concat(former).ToList();
+        var users = await db.Users.AsNoTracking()
+            .Where(u => ids.Contains(u.Id) && u.EmailConfirmed && u.BlockedAt == null && !u.IsPortfolioPrivate &&
+                        !db.PortfolioHiddenProjects.Any(h => h.UserId == u.Id && h.ProjectId == projectId))
+            .Select(u => new { u.Id, u.UserName, u.FirstName, u.LastName, u.PhotoUrl })
+            .ToListAsync(cancellationToken);
+        if (users.Count == 0)
+            return [];
+
+        var shownIds = users.Select(u => u.Id).ToList();
+        var counts = (await db.ActivityEntries.AsNoTracking()
+                .Where(e => e.ProjectId == projectId && shownIds.Contains(e.ActorId))
+                .GroupBy(e => new { e.ActorId, e.Type })
+                .Select(g => new { g.Key.ActorId, g.Key.Type, Count = g.Count() })
+                .ToListAsync(cancellationToken))
+            .ToLookup(c => c.ActorId);
+
+        var completedTasks = (await db.ActivityEntries.AsNoTracking()
+                .Where(e => e.ProjectId == projectId && shownIds.Contains(e.ActorId) && e.Type == ActivityType.TaskCompleted)
+                .Select(e => new { e.ActorId, e.TaskId }).Distinct()
+                .ToListAsync(cancellationToken))
+            .GroupBy(t => t.ActorId)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var milestoneEntries = await db.ActivityEntries.AsNoTracking()
+            .Where(e => e.ProjectId == projectId && SubmissionTypes.Contains(e.Type))
+            .ToListAsync(cancellationToken);
+
+        var formerShown = former.Where(shownIds.Contains).ToList();
+        var roleEntries = formerShown.Count == 0
+            ? []
+            : await db.ActivityEntries.AsNoTracking()
+                .Where(e => e.ProjectId == projectId &&
+                            ((e.Type == ActivityType.MemberRoleChanged && formerShown.Contains(e.TargetUserId!.Value)) ||
+                             (RoleTypes.Contains(e.Type) && formerShown.Contains(e.ActorId))))
+                .ToListAsync(cancellationToken);
+
+        return users.Select(u =>
+            {
+                var byType = counts[u.Id].ToDictionary(c => c.Type, c => c.Count);
+                var credit = PortfolioRules.MilestoneCreditFor(milestoneEntries, u.Id);
+                var isCurrent = current.TryGetValue(u.Id, out var role);
+                return new ProjectMemberContribution(
+                    u.Id, u.UserName ?? string.Empty, u.FirstName, u.LastName, u.PhotoUrl,
+                    isCurrent ? role : PortfolioRules.LastRole(roleEntries, u.Id),
+                    isCurrent,
+                    new ContributionResponse(
+                        completedTasks.GetValueOrDefault(u.Id), byType.GetValueOrDefault(ActivityType.TaskCreated),
+                        credit.Submitted, credit.Approved, byType.Values.Sum()));
+            })
+            .OrderBy(m => m.IsCurrentMember ? 0 : 1)
+            .ThenBy(m => m.Role == ProjectRole.Owner ? 0 : m.Role == ProjectRole.Lead ? 1 : 2)
+            .ThenByDescending(m => m.Contribution.TotalActivity)
+            .ThenBy(m => m.UserName)
+            .ToList();
     }
 }
