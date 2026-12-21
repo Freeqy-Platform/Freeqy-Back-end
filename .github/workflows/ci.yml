@@ -3,6 +3,14 @@ on:
   push:
     branches: [main, dev]
   pull_request:
+permissions:
+  contents: read
+# PR runs: a newer push cancels the running one. Pushes to main/dev never cancel a running CI, but GitHub keeps only
+# one pending run per group: a newer push replaces a still-queued one (that commit then gets no CI and no deploy;
+# the newer commit is deployed instead).
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build-test:
     runs-on: ubuntu-latest

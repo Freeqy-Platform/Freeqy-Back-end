@@ -17,6 +17,7 @@ using Freeqy.Domain.Projects;
 using Freeqy.Domain.Showcases;
 using Freeqy.Domain.Teams;
 using Freeqy.Domain.Users;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -24,8 +25,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Freeqy.Infrastructure.Persistence;
 
 public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
-    : IdentityDbContext<User, IdentityRole<Guid>, Guid>(options), IApplicationDbContext
+    : IdentityDbContext<User, IdentityRole<Guid>, Guid>(options), IApplicationDbContext, IDataProtectionKeyContext
 {
+    /// <summary>ASP.NET Data Protection keys (Identity email/reset tokens, OAuth cookies) survive restarts and deploys.</summary>
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
+
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<UserSkill> UserSkills => Set<UserSkill>();
 

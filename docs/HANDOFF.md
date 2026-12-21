@@ -1,10 +1,10 @@
-# Handoff: Phase 3.4 done, Phase 3.5 next
+# Handoff: Phase 3 done (deploy pipeline ready, not deployed yet), Phase 4 after deploy and feedback
 
-> Last updated 2026-12-21 (Phase 3.4 Production readiness). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
+> Last updated 2026-12-21 (Phase 3.5 Deploy). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
 
 ## Where things stand
 
-- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications), PR #39 (Meetings), PR #40 (Phase 1 cleanup), PR #41 (Phase 2.1 Openings and Join Requests), PR #42 (Phase 2.2 Discovery and Matching), PR #43 (Phase 2.3 Tasks and Kanban), PR #44 (Phase 2.4 Milestones), PR #45 (Phase 2.5 Resources and Files), PR #46 (Phase 2.6 Activity Log) PR #47 (Phase 3.1 Public Portfolio) PR #48 (Phase 3.2 Endorsements and Showcase) and PR #49 (Phase 3.3 Moderation and Trust). Phase 3.4 is on `feat/phase-3.4-production-readiness` with its own PR. Open a new branch and PR per sub-phase.
+- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications), PR #39 (Meetings), PR #40 (Phase 1 cleanup), PR #41 (Phase 2.1 Openings and Join Requests), PR #42 (Phase 2.2 Discovery and Matching), PR #43 (Phase 2.3 Tasks and Kanban), PR #44 (Phase 2.4 Milestones), PR #45 (Phase 2.5 Resources and Files), PR #46 (Phase 2.6 Activity Log) PR #47 (Phase 3.1 Public Portfolio) PR #48 (Phase 3.2 Endorsements and Showcase) and PR #49 (Phase 3.3 Moderation and Trust) and PR #50 (Phase 3.4 Production readiness). Phase 3.5 is on `feat/phase-3.5-deploy` with its own PR. Open a new branch and PR per sub-phase.
 - **Phase 0 (hardening the legacy API): done.** Commits `433f6d9` and `aa8e261`.
 - **Phase 1 (Clean Architecture): done.** Every module is ported and merged (Meetings, the last one, in PR #39). The cleanup removed the legacy project.
   - New solution under `src/` (Domain, Application, Infrastructure, Api) and `tests/` (Architecture, Application.UnitTests, Api.IntegrationTests), on .NET 10.
@@ -18,8 +18,20 @@
 - **Phase 3.1 (Public Portfolio): done** (merged in PR #47).
 - **Phase 3.2 (Endorsements and Project Showcase): done** (merged in PR #48).
 - **Phase 3.3 (Moderation and Trust): done** (merged in PR #49).
-- **Phase 3.4 (Production readiness): built**, see below. Next is 3.5 (Deploy).
+- **Phase 3.4 (Production readiness): done** (merged in PR #50).
+- **Phase 3.5 (Deploy): built**, see below. **Phase 3 is done** on the code side. Nothing is deployed yet: the owner provides the VPS, domain, DNS, GitHub environments and secrets (checklist in `docs/deployment.md`), then the first merge to `main` deploys staging.
 - All tests pass: 5 architecture, 339 unit, 301 integration (Testcontainers SQL Server 2022 + Full-Text Search, needs Docker running).
+
+### Deploy (what was built, Phase 3.5)
+
+- Pipeline (`.github/workflows/deploy.yml` + reusable `deploy-env.yml`): after CI succeeds on a push to `main`, `prepare` (sha, tag = full commit sha, content tag of the DB image `fts-<12 hex>` from `docker/mssql-fts/`), `publish` (API image `ghcr.io/<owner>/freeqy-api:<sha>` and `:main`; the DB image only when its content tag is missing), `deploy-staging` (environment `staging`), then `deploy-production` (environment `production`, gated by the owner's required reviewer). `workflow_dispatch` (main only) redeploys a given sha to one environment without publishing. Least-privilege permissions, per-environment concurrency without cancelling, only official actions, plain `ssh`/`scp` with a pinned `known_hosts`. Every secret is validated (names only in errors; one-line values without spaces, quotes or `$`; SA password without `;`; `FRONTEND_URL` an https origin without a path) and written under `umask 077` to `app.env`/`db.env` (mode 600 on the server) and `deploy.env`; the GHCR token goes over ssh stdin into a throwaway docker config. CI got `permissions: contents: read` and concurrency.
+- Server (`deploy/`): one VPS, `/opt/freeqy/{edge,staging,production}`. `edge/` is a shared Caddy 2 (automatic Let's Encrypt, HTTP/3, zstd/gzip, 60 MB body limit, no access log because SignalR sends the token in the query string, `X-Robots-Tag: noindex` on staging) owning the `freeqy-edge` network (172.30.0.0/24, Caddy fixed at 172.30.0.2). `app/compose.yaml` per environment: `api` (read-only, `/tmp` tmpfs, `cap_drop: ALL`, no-new-privileges, 768m, `127.0.0.1:5000` production / `5001` staging for the health check, alias `freeqy-<env>-api`, `ASPNETCORE_ENVIRONMENT=Production` for both, trusts only `KnownProxies=172.30.0.2`), `db` (SQL Server FTS image, Express by default (`MSSQL_PID`), memory capped), `backup` (nightly, 7 days); db and backup on an internal network with no host ports. Log rotation everywhere.
+- `deploy/scripts/deploy.sh <env> <tag>`: lock per stack, registry login in a temporary docker config, pull, backup first (skipped while the database doesn't exist yet; a failed backup stops the deploy), `up -d`, wait for `/health/ready` (180 s), on failure print the logs and roll back to the previous healthy tag (exit 1), record `.current-tag`/`.previous-tag`, prune old images not recorded by any stack. Rollback doesn't undo a migration: restore the backup (`docs/operations.md`). `edge-up.sh` validates and reloads Caddy. `setup-server.sh` (owner only, root, once): Docker from the official repo, key-only `deploy` user, ufw allowing the detected sshd port(s) and 80/443, folders.
+- Tested locally only: shellcheck, `compose config`, `caddy validate`, and full runs of `deploy.sh` against local images (first deploy, redeploy with backup, new tag, broken tag rolled back, broken first deploy not recorded) and through Caddy (forwarded headers trusted, WebSockets, body limit). The workflows have never run on GitHub.
+- API: Data Protection keys are stored in the database (`DataProtectionKeys` table, application name `freeqy`), so email confirmation and reset links survive restarts and deploys (they were ephemeral). The keys aren't encrypted: protect database backups like secrets. Migration `InitialCreate` regenerated (only that table changed).
+- Docs: `docs/deployment.md` (architecture, one-time server setup, DNS A records only, GitHub environments, every secret and variable and how to generate it, GHCR access, first deploy, approving production, redeploy/rollback, restore, owner checklist); `docs/operations.md` points to it.
+- Secret names: GitHub forbids the `GITHUB_` prefix, so the GitHub OAuth app secrets are `GH_OAUTH_CLIENT_ID` / `GH_OAUTH_CLIENT_SECRET`. Optional: `SSH_PORT`, `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD` (first admin, needed to publish the legal documents), Seq and OTLP; variables `API_DOMAIN`, `STAGING_API_DOMAIN`, `ACME_EMAIL` and tuning (`MSSQL_PID`, `MSSQL_MEMORY_LIMIT_MB`, `DB_MEM_LIMIT`, `BACKUP_*`).
+- Known gaps: the `workflow_run` trigger works only once `deploy.yml` is on `main`; GitHub-hosted runners need SSH reachable from varying IPs; backups stay on the server (copy them off it, see `docs/operations.md`); the DB connects as `sa` (a dedicated login would be tighter); IPv6 clients need Docker IPv6 to keep their real IP (hence A records only); staging and production share one VPS (8 GB RAM minimum).
 
 ### Production readiness (what was built, Phase 3.4)
 
@@ -259,6 +271,18 @@
 - Deleting a team soft-deletes it and hard-deletes its members and invitations. It is refused (409 `Team.HasProjects`) while the team owns live projects.
 - Not built: team avatar/banner (can reuse `IFileStorage`). Join requests are in the Openings module (2.1).
 
+## Decisions for Deploy (Phase 3.5, answered 2026-12-21)
+
+1. Workflow: one branch `feat/phase-3.5-deploy` and one PR. Nothing is deployed to a real server and no credentials are entered without the owner's explicit approval; the owner creates the server, the DNS records, the GitHub environments and every secret.
+2. Hosting: one Linux VPS (Hetzner, DigitalOcean or similar) running everything with docker compose: the API, SQL Server with Full-Text Search (our `mssql-fts` image), the nightly backup service and the reverse proxy.
+3. Registry: GitHub Container Registry (`ghcr.io/freeqy-platform/...`), pushed with `GITHUB_TOKEN`; the API image and the `mssql-fts` image are both published there (the server never builds).
+4. Environments and CD: every merge to `main` that passes CI deploys to staging automatically; production deploys the same image tag only after the owner approves (GitHub Environments with a required reviewer). A manual `workflow_dispatch` can redeploy a chosen tag.
+5. TLS and proxy: Caddy in compose, automatic Let's Encrypt certificates, WebSockets for SignalR, forwarding headers to the API over a private Docker network (the API trusts only that network, not `TrustAll`).
+6. Secrets: GitHub Environment secrets per environment (staging, production); the deploy job writes them to an env file on the server (mode 600). Nothing goes in the repo.
+7. Servers: one VPS with two separate compose stacks (staging and production: separate databases, volumes and domains such as `staging-api.<domain>` and `api.<domain>`), behind one shared Caddy.
+8. Deploy job: SSH from GitHub Actions with a dedicated deploy user and key (and a pinned `known_hosts`); the server-side script pulls the image, restarts, checks `/health/ready` and rolls back to the previous image when the check fails.
+9. Migrations: still applied on startup (`Database__MigrateOnStartup=true`), with a database backup taken by the deploy script before the image is switched.
+
 ## Decisions for Production readiness (Phase 3.4, answered 2026-12-21)
 
 1. Workflow: PR #49 (Phase 3.3) was merged first; 3.4 is on `feat/phase-3.4-production-readiness` from `main`, with its own PR.
@@ -483,11 +507,11 @@ Team roles (from the roadmap): `Owner`, `Admin`, `Member`.
 2. ~~3.2 Endorsements and Project Showcase~~
 3. ~~3.3 Moderation and Trust (reports, blocking between users, admin dashboard, rate limits)~~
 4. ~~3.4 Production readiness (HTTPS and security headers, monitoring, email templates, terms, account export and deletion)~~
-5. 3.5 Deploy (CI/CD, staging, production)
+5. ~~3.5 Deploy (CI/CD, staging, production)~~
 
 One branch and PR per sub-phase. Ask the owner each sub-phase's open questions before writing code.
 
-**Next:** 3.5 Deploy. Ask the owner its open questions first (hosting provider, container registry, staging and production environments, CI/CD flow and approvals, domain and TLS, where secrets live, database hosting and backups). Nothing is deployed and no credentials are entered without the owner's explicit approval; the owner sets the secrets.
+**Next:** Phase 4 (freelance), after the first real deploy and collecting feedback. Before that, the owner deploys: provide the VPS, domain and DNS, SMTP, Cloudinary and OAuth apps, create the GitHub environments (required reviewer on production) and secrets, run `deploy/scripts/setup-server.sh`, merge to `main` (staging deploys), approve production, then publish the terms and privacy documents as the seeded admin. Don't start Phase 4 until the owner asks.
 
 
 ## Conventions in the new code

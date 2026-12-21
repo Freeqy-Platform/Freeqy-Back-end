@@ -175,7 +175,7 @@ tests/
   - [x] Backups للداتابيز (scripts و service اختياري بيحتفظ 7 أيام)، و monitoring (OpenTelemetry و Serilog و Seq، و `/health/ready`، و correlation id).
   - [x] Email templates نهائية بـ layout واحد ونسخة نص، وإيميلات الحساب (ترحيب، تغيير الباسورد، المسح، الـ block).
   - [x] شروط الاستخدام والخصوصية بنسخ وقبول، وتصدير الحساب JSON، ومسح الحساب بعد 14 يوم مع anonymize.
-- **Deploy:** Docker و CI/CD (build، test، push image، deploy) على staging ثم production.
+- [x] **Deploy:** Docker و CI/CD (build، test، push image على GHCR، deploy بـ SSH) على staging تلقائي ثم production بموافقة، على VPS واحد بـ Caddy و rollback تلقائي. ✅ (3.5، التفاصيل في `docs/deployment.md`. الـ pipeline جاهز، والنشر الفعلي مستني الـ VPS والدومين والـ secrets من صاحب المشروع)
 
 ---
 

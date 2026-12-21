@@ -1,0 +1,341 @@
+# Reusable deploy of one environment (staging or production) to the VPS over SSH. Called by deploy.yml only.
+# Secrets come from the GitHub Environment named by `environment` (the job below declares it, so its secrets
+# are available here). See docs/deployment.md for the list of secrets and variables.
+name: Deploy environment
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: staging or production
+        type: string
+        required: true
+      sha:
+        description: Commit whose deploy files (deploy/, scripts/) are copied to the server
+        type: string
+        required: true
+      tag:
+        description: API image tag to deploy (a full 40-character commit sha)
+        type: string
+        required: true
+      api_image:
+        description: API image name without tag, e.g. ghcr.io/freeqy-platform/freeqy-api
+        type: string
+        required: true
+      db_image:
+        description: SQL Server image with its content tag, e.g. ghcr.io/freeqy-platform/freeqy-mssql-fts:fts-0123456789ab
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: deploy (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read   # the job's GITHUB_TOKEN is handed to the server to pull private images
+    environment:
+      name: ${{ inputs.environment }}
+      url: https://${{ inputs.environment == 'production' && vars.API_DOMAIN || vars.STAGING_API_DOMAIN }}
+    # One deploy per environment at a time; never cancel a deploy halfway (a newer one waits in the queue).
+    concurrency:
+      group: freeqy-deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      DEPLOY_ENV: ${{ inputs.environment }}
+      IMAGE_TAG: ${{ inputs.tag }}
+      API_IMAGE: ${{ inputs.api_image }}
+      DB_IMAGE: ${{ inputs.db_image }}
+      # Optional tuning (GitHub Environment or repository variables, not secrets); defaults apply when unset.
+      MSSQL_PID: ${{ vars.MSSQL_PID }}
+      MSSQL_MEMORY_LIMIT_MB: ${{ vars.MSSQL_MEMORY_LIMIT_MB }}
+      BACKUP_RETENTION_DAYS: ${{ vars.BACKUP_RETENTION_DAYS }}
+      BACKUP_TIME: ${{ vars.BACKUP_TIME }}
+      BACKUP_COMPRESSION: ${{ vars.BACKUP_COMPRESSION }}
+      DB_MEM_LIMIT: ${{ vars.DB_MEM_LIMIT }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Validate inputs, secrets and variables
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          JWT_KEY: ${{ secrets.JWT_KEY }}
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+          FRONTEND_URL: ${{ secrets.FRONTEND_URL }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM_ADDRESS: ${{ secrets.SMTP_FROM_ADDRESS }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GH_OAUTH_CLIENT_ID: ${{ secrets.GH_OAUTH_CLIENT_ID }}
+          GH_OAUTH_CLIENT_SECRET: ${{ secrets.GH_OAUTH_CLIENT_SECRET }}
+          SEED_ADMIN_EMAIL: ${{ secrets.SEED_ADMIN_EMAIL }}
+          SEED_ADMIN_PASSWORD: ${{ secrets.SEED_ADMIN_PASSWORD }}
+          SEQ_SERVER_URL: ${{ secrets.SEQ_SERVER_URL }}
+          SEQ_API_KEY: ${{ secrets.SEQ_API_KEY }}
+          OTLP_ENDPOINT: ${{ secrets.OTLP_ENDPOINT }}
+          API_DOMAIN: ${{ vars.API_DOMAIN }}
+          STAGING_API_DOMAIN: ${{ vars.STAGING_API_DOMAIN }}
+          ACME_EMAIL: ${{ vars.ACME_EMAIL }}
+        run: |
+          # Never print a value here: only names.
+          errors=()
+          required=(SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS JWT_KEY MSSQL_SA_PASSWORD FRONTEND_URL
+                    SMTP_HOST SMTP_PORT SMTP_USERNAME SMTP_PASSWORD SMTP_FROM_ADDRESS
+                    CLOUDINARY_CLOUD_NAME CLOUDINARY_API_KEY CLOUDINARY_API_SECRET
+                    API_DOMAIN STAGING_API_DOMAIN ACME_EMAIL)
+          missing=()
+          for name in "${required[@]}"; do [ -n "${!name}" ] || missing+=("$name"); done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing secrets/variables for environment '$DEPLOY_ENV': ${missing[*]}"
+            exit 1
+          fi
+
+          # Values written to env files (KEY=value, read by docker compose env_file): one line, no spaces,
+          # no quotes and no '$' (compose would strip quotes / interpolate '$').
+          env_file_values=(SSH_HOST SSH_USER SSH_PORT JWT_KEY MSSQL_SA_PASSWORD FRONTEND_URL SMTP_HOST SMTP_PORT
+                           SMTP_USERNAME SMTP_PASSWORD SMTP_FROM_ADDRESS CLOUDINARY_CLOUD_NAME CLOUDINARY_API_KEY
+                           CLOUDINARY_API_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GH_OAUTH_CLIENT_ID
+                           GH_OAUTH_CLIENT_SECRET SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD SEQ_SERVER_URL SEQ_API_KEY
+                           OTLP_ENDPOINT API_DOMAIN STAGING_API_DOMAIN ACME_EMAIL)
+          bad='[[:space:]$"`'"'"']'
+          for name in "${env_file_values[@]}"; do
+            if [[ "${!name}" =~ $bad ]]; then
+              errors+=("$name must be a single line without spaces, quotes, backticks or '\$'")
+            fi
+          done
+
+          [ "${#JWT_KEY}" -ge 32 ] || errors+=("JWT_KEY must be at least 32 characters")
+          [ "${#MSSQL_SA_PASSWORD}" -ge 8 ] || errors+=("MSSQL_SA_PASSWORD must be at least 8 characters (SQL Server policy)")
+          [[ "$MSSQL_SA_PASSWORD" != *";"* ]] || errors+=("MSSQL_SA_PASSWORD must not contain ';' (it breaks the connection string)")
+          [[ "$FRONTEND_URL" =~ ^https://[^/]+$ ]] || errors+=("FRONTEND_URL must be an https origin without path or trailing slash, e.g. https://app.example.com")
+          [[ "$SMTP_PORT" =~ ^[0-9]{1,5}$ ]] || errors+=("SMTP_PORT must be a number")
+          [[ -z "$SSH_PORT" || "$SSH_PORT" =~ ^[0-9]{1,5}$ ]] || errors+=("SSH_PORT must be a number")
+          [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || errors+=("SSH_USER must be a plain Linux user name")
+          # IPv6 literals (':') are not supported: scp would need brackets. Use the IPv4 address or a DNS name.
+          [[ "$SSH_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || errors+=("SSH_HOST must be a host name or IPv4 address (no IPv6 literal, no port)")
+          for name in API_DOMAIN STAGING_API_DOMAIN; do
+            [[ "${!name}" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]] \
+              || errors+=("$name must be a bare domain name (no scheme, no path)")
+          done
+          [[ "$ACME_EMAIL" == *@*.* ]] || errors+=("ACME_EMAIL must be an email address")
+
+          # Optional pairs: both or neither (the API refuses a half-configured provider in Production).
+          pair() { if { [ -n "${!1}" ] && [ -z "${!2}" ]; } || { [ -z "${!1}" ] && [ -n "${!2}" ]; }; then
+                     errors+=("$1 and $2 must be set together"); fi; }
+          pair GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET
+          pair GH_OAUTH_CLIENT_ID GH_OAUTH_CLIENT_SECRET
+          pair SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD
+
+          # The key and known_hosts are multi-line files, not env file values; just sanity-check their shape.
+          [[ "$SSH_PRIVATE_KEY" == *"PRIVATE KEY"* ]] || errors+=("SSH_PRIVATE_KEY does not look like a private key")
+
+          [[ -z "$MSSQL_PID" || "$MSSQL_PID" =~ ^[A-Za-z0-9-]+$ ]] || errors+=("MSSQL_PID must be an edition name (Express, Standard...) or a product key")
+          [[ -z "$MSSQL_MEMORY_LIMIT_MB" || "$MSSQL_MEMORY_LIMIT_MB" =~ ^[0-9]{4,6}$ ]] || errors+=("MSSQL_MEMORY_LIMIT_MB must be a number of MB (2048 or more)")
+          [[ -z "$BACKUP_RETENTION_DAYS" || "$BACKUP_RETENTION_DAYS" =~ ^[0-9]{1,4}$ ]] || errors+=("BACKUP_RETENTION_DAYS must be a number of days")
+          [[ -z "$BACKUP_TIME" || "$BACKUP_TIME" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || errors+=("BACKUP_TIME must be HH:MM (UTC)")
+          [[ -z "$DB_MEM_LIMIT" || "$DB_MEM_LIMIT" =~ ^[0-9]+[bkmgBKMG]?$ ]] || errors+=("DB_MEM_LIMIT must be a compose memory size such as 3g or 3072m")
+          [[ -z "$BACKUP_COMPRESSION" || "$BACKUP_COMPRESSION" == true || "$BACKUP_COMPRESSION" == false ]] || errors+=("BACKUP_COMPRESSION must be true or false")
+
+          [[ "$IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]] || errors+=("image tag must be a full 40-character lowercase commit sha")
+          [[ "$DB_IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+:fts-[0-9a-f]{12}$ ]] || errors+=("DB image reference is invalid")
+          [[ "$DEPLOY_ENV" == staging || "$DEPLOY_ENV" == production ]] || errors+=("environment must be staging or production")
+
+          if [ "${#errors[@]}" -gt 0 ]; then
+            for e in "${errors[@]}"; do echo "::error::$e"; done
+            exit 1
+          fi
+          echo "All required secrets and variables are present for '$DEPLOY_ENV'."
+
+      - name: Write env files and SSH config
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          JWT_KEY: ${{ secrets.JWT_KEY }}
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+          FRONTEND_URL: ${{ secrets.FRONTEND_URL }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM_ADDRESS: ${{ secrets.SMTP_FROM_ADDRESS }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GH_OAUTH_CLIENT_ID: ${{ secrets.GH_OAUTH_CLIENT_ID }}
+          GH_OAUTH_CLIENT_SECRET: ${{ secrets.GH_OAUTH_CLIENT_SECRET }}
+          SEED_ADMIN_EMAIL: ${{ secrets.SEED_ADMIN_EMAIL }}
+          SEED_ADMIN_PASSWORD: ${{ secrets.SEED_ADMIN_PASSWORD }}
+          SEQ_SERVER_URL: ${{ secrets.SEQ_SERVER_URL }}
+          SEQ_API_KEY: ${{ secrets.SEQ_API_KEY }}
+          OTLP_ENDPOINT: ${{ secrets.OTLP_ENDPOINT }}
+          API_DOMAIN: ${{ vars.API_DOMAIN }}
+          STAGING_API_DOMAIN: ${{ vars.STAGING_API_DOMAIN }}
+          ACME_EMAIL: ${{ vars.ACME_EMAIL }}
+        run: |
+          umask 077
+          # (`runner` context is not available in job-level env, so the path is set here for the later steps)
+          WORK_DIR="$RUNNER_TEMP/freeqy-deploy"
+          echo "WORK_DIR=$WORK_DIR" >> "$GITHUB_ENV"
+          mkdir -p "$WORK_DIR"
+
+          # SSH: dedicated key and pinned known_hosts (StrictHostKeyChecking=yes, no trust on first use).
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$WORK_DIR/id_deploy"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$WORK_DIR/known_hosts"
+          chmod 600 "$WORK_DIR/id_deploy" "$WORK_DIR/known_hosts"
+
+          # Optional values are only written when set, so the appsettings.json defaults stay in place otherwise.
+          opt() { if [ -n "$2" ]; then printf '%s=%s\n' "$1" "$2"; fi; }
+          {
+            printf '%s=%s\n' ConnectionStrings__Database "Server=db;Database=Freeqy;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True"
+            printf '%s=%s\n' Jwt__Key "$JWT_KEY"
+            printf '%s=%s\n' App__FrontendUrl "$FRONTEND_URL"
+            printf '%s=%s\n' Cors__AllowedOrigins__0 "$FRONTEND_URL"
+            printf '%s=%s\n' Smtp__Host "$SMTP_HOST"
+            printf '%s=%s\n' Smtp__Port "$SMTP_PORT"
+            printf '%s=%s\n' Smtp__UserName "$SMTP_USERNAME"
+            printf '%s=%s\n' Smtp__Password "$SMTP_PASSWORD"
+            printf '%s=%s\n' Smtp__FromAddress "$SMTP_FROM_ADDRESS"
+            printf '%s=%s\n' Cloudinary__CloudName "$CLOUDINARY_CLOUD_NAME"
+            printf '%s=%s\n' Cloudinary__ApiKey "$CLOUDINARY_API_KEY"
+            printf '%s=%s\n' Cloudinary__ApiSecret "$CLOUDINARY_API_SECRET"
+            opt Authentication__Google__ClientId "$GOOGLE_CLIENT_ID"
+            opt Authentication__Google__ClientSecret "$GOOGLE_CLIENT_SECRET"
+            opt Authentication__GitHub__ClientId "$GH_OAUTH_CLIENT_ID"
+            opt Authentication__GitHub__ClientSecret "$GH_OAUTH_CLIENT_SECRET"
+            opt Database__SeedAdmin__Email "$SEED_ADMIN_EMAIL"
+            opt Database__SeedAdmin__Password "$SEED_ADMIN_PASSWORD"
+            opt Seq__ServerUrl "$SEQ_SERVER_URL"
+            opt Seq__ApiKey "$SEQ_API_KEY"
+            opt OpenTelemetry__OtlpEndpoint "$OTLP_ENDPOINT"
+          } > "$WORK_DIR/app.env"
+
+          printf '%s=%s\n' MSSQL_SA_PASSWORD "$MSSQL_SA_PASSWORD" > "$WORK_DIR/db.env"
+
+          if [ "$DEPLOY_ENV" = production ]; then api_port=5000; else api_port=5001; fi
+          {
+            echo "DEPLOY_ENV=$DEPLOY_ENV"
+            echo "API_IMAGE=$API_IMAGE"
+            echo "DB_IMAGE=$DB_IMAGE"
+            echo "API_HOST_PORT=$api_port"
+            echo "BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS:-7}"
+            echo "BACKUP_TIME=${BACKUP_TIME:-02:00}"
+            # Optional: only when set, so deploy/app/compose.yaml keeps its defaults (Express, 2048 MB, no compression, no container memory cap override).
+            opt MSSQL_PID "$MSSQL_PID"
+            opt MSSQL_MEMORY_LIMIT_MB "$MSSQL_MEMORY_LIMIT_MB"
+            opt BACKUP_COMPRESSION "$BACKUP_COMPRESSION"
+            opt DB_MEM_LIMIT "$DB_MEM_LIMIT"
+          } > "$WORK_DIR/deploy.env"
+
+          {
+            echo "API_DOMAIN=$API_DOMAIN"
+            echo "STAGING_API_DOMAIN=$STAGING_API_DOMAIN"
+            echo "ACME_EMAIL=$ACME_EMAIL"
+          } > "$WORK_DIR/edge.env"
+
+          if [ "$DEPLOY_ENV" = production ]; then domain="$API_DOMAIN"; else domain="$STAGING_API_DOMAIN"; fi
+          {
+            echo "SSH_TARGET=${SSH_USER}@${SSH_HOST}"
+            echo "SSH_PORT=${SSH_PORT:-22}"
+            echo "PUBLIC_DOMAIN=$domain"
+          } >> "$GITHUB_ENV"
+
+      - name: Copy files to the server
+        shell: bash
+        run: |
+          ssh_opts=(-i "$WORK_DIR/id_deploy" -o IdentitiesOnly=yes -o BatchMode=yes
+                    -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORK_DIR/known_hosts"
+                    -o ConnectTimeout=20 -o ServerAliveInterval=15)
+          remote="/opt/freeqy/$DEPLOY_ENV"
+
+          ssh "${ssh_opts[@]}" -p "$SSH_PORT" "$SSH_TARGET" "mkdir -p '$remote/scripts' /opt/freeqy/edge"
+
+          # Non-secret files.
+          scp "${ssh_opts[@]}" -P "$SSH_PORT" deploy/app/compose.yaml "$SSH_TARGET:$remote/compose.yaml"
+          scp "${ssh_opts[@]}" -P "$SSH_PORT" deploy/scripts/* scripts/backup-db.sh scripts/backup-loop.sh scripts/restore-db.sh \
+            "$SSH_TARGET:$remote/scripts/"
+          scp "${ssh_opts[@]}" -P "$SSH_PORT" deploy/edge/* "$SSH_TARGET:/opt/freeqy/edge/"
+
+          # Env files: -p keeps the local mode (600), then make sure on the server.
+          scp "${ssh_opts[@]}" -P "$SSH_PORT" -p "$WORK_DIR/app.env" "$WORK_DIR/db.env" "$WORK_DIR/deploy.env" \
+            "$SSH_TARGET:$remote/"
+          scp "${ssh_opts[@]}" -P "$SSH_PORT" -p "$WORK_DIR/edge.env" "$SSH_TARGET:/opt/freeqy/edge/edge.env"
+          ssh "${ssh_opts[@]}" -p "$SSH_PORT" "$SSH_TARGET" \
+            "chmod 600 '$remote/app.env' '$remote/db.env' '$remote/deploy.env' /opt/freeqy/edge/edge.env"
+
+      - name: Start or update the edge proxy (Caddy)
+        shell: bash
+        run: |
+          ssh_opts=(-i "$WORK_DIR/id_deploy" -o IdentitiesOnly=yes -o BatchMode=yes
+                    -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORK_DIR/known_hosts"
+                    -o ConnectTimeout=20 -o ServerAliveInterval=15)
+          # flock: staging and production deploys may run at the same time and share the edge stack.
+          ssh "${ssh_opts[@]}" -p "$SSH_PORT" "$SSH_TARGET" \
+            "cd /opt/freeqy/edge && flock /opt/freeqy/edge/.edge.lock bash '/opt/freeqy/$DEPLOY_ENV/scripts/edge-up.sh'"
+
+      - name: Deploy ${{ inputs.tag }}
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          ssh_opts=(-i "$WORK_DIR/id_deploy" -o IdentitiesOnly=yes -o BatchMode=yes
+                    -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORK_DIR/known_hosts"
+                    -o ConnectTimeout=20 -o ServerAliveInterval=15)
+          # GHCR accepts any user name with a GITHUB_TOKEN; keep it to safe characters.
+          ghcr_user="$ACTOR"; [[ "$ghcr_user" =~ ^[A-Za-z0-9-]{1,39}$ ]] || ghcr_user=github-actions
+          # The token goes through ssh stdin into a remote `read`, so it never appears in a command line or a
+          # process list. It is only valid while this job runs.
+          printf '%s\n' "$GHCR_TOKEN" | ssh "${ssh_opts[@]}" -p "$SSH_PORT" "$SSH_TARGET" \
+            "IFS= read -r GHCR_TOKEN && export GHCR_TOKEN GHCR_USER='$ghcr_user' && bash '/opt/freeqy/$DEPLOY_ENV/scripts/deploy.sh' '$DEPLOY_ENV' '$IMAGE_TAG' </dev/null"
+
+      - name: Check the public endpoint
+        shell: bash
+        run: |
+          # Through Caddy and TLS; the first deploy may wait for the Let's Encrypt certificate.
+          for i in $(seq 1 18); do
+            if curl -fsS --max-time 10 "https://$PUBLIC_DOMAIN/health/ready" > /dev/null; then
+              echo "https://$PUBLIC_DOMAIN/health/ready is healthy"; exit 0
+            fi
+            echo "Not ready yet (attempt $i/18), retrying in 10 s"; sleep 10
+          done
+          echo "::error::https://$PUBLIC_DOMAIN/health/ready did not answer (the server-side health check passed: check DNS, Caddy and the certificate)"
+          exit 1
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Deploy ${DEPLOY_ENV}: ${{ job.status }}"
+            echo "- Image: \`${API_IMAGE}:${IMAGE_TAG}\`"
+            echo "- Commit (deploy files): \`${{ inputs.sha }}\`"
+            if [ -n "${PUBLIC_DOMAIN:-}" ]; then echo "- URL: https://${PUBLIC_DOMAIN}"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove key and env files from the runner
+        if: always()
+        shell: bash
+        run: rm -rf "${RUNNER_TEMP:?}/freeqy-deploy"
