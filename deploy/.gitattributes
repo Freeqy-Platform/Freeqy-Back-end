@@ -1,0 +1,4 @@
+# These files run on Linux: always check them out with LF line endings (also on Windows)
+*.sh        text eol=lf
+Caddyfile   text eol=lf
+*.yaml      text eol=lf

@@ -1,0 +1,39 @@
+# Freeqy edge proxy. Values come from edge.env (see deploy/edge/compose.yaml):
+#   API_DOMAIN          e.g. api.example.com          -> production stack
+#   STAGING_API_DOMAIN  e.g. staging-api.example.com  -> staging stack
+#   ACME_EMAIL          Let's Encrypt account email (expiry notices)
+# Both DNS records must point at this server before the first start, or certificate issuance fails.
+#
+# Caddy terminates TLS, redirects HTTP to HTTPS, speaks HTTP/1.1, HTTP/2 and HTTP/3, proxies WebSockets
+# (SignalR on /hubs/*) without extra config and sets X-Forwarded-For/-Proto/-Host for the API, which trusts
+# them only from this proxy's fixed address on the freeqy-edge network (172.30.0.2).
+#
+# Security headers (HSTS, CSP, nosniff, frame options...) are set by the API itself: not repeated here.
+# No access log on purpose: SignalR sends the JWT as ?access_token=... and the API already logs requests.
+{
+	email {$ACME_EMAIL}
+}
+
+(freeqy_api) {
+	encode zstd gzip
+
+	# Largest API request: a message with 5 attachments of 10 MB each (~50.3 MB). The API enforces the exact
+	# per-endpoint limits; this only stops oversized bodies before they reach it.
+	request_body {
+		max_size 60MB
+	}
+
+	header -Server
+}
+
+{$API_DOMAIN} {
+	import freeqy_api
+	reverse_proxy freeqy-production-api:8080
+}
+
+{$STAGING_API_DOMAIN} {
+	import freeqy_api
+	# Keep staging out of search engines
+	header X-Robots-Tag "noindex, nofollow"
+	reverse_proxy freeqy-staging-api:8080
+}

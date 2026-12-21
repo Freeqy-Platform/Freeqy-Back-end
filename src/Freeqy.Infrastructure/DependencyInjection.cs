@@ -10,6 +10,7 @@ using Freeqy.Infrastructure.Authentication;
 using Freeqy.Infrastructure.Email;
 using Freeqy.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -37,6 +38,11 @@ public static class DependencyInjection
 
         // Tagged "ready": only /health/ready runs it; /health is liveness and touches nothing
         services.AddHealthChecks().AddDbContextCheck<ApplicationDbContext>("database", tags: ["ready"]);
+
+        // Keys in the database: tokens in emails (confirm, reset) stay valid across restarts, deploys and instances
+        services.AddDataProtection()
+            .SetApplicationName("freeqy")
+            .PersistKeysToDbContext<ApplicationDbContext>();
         services.AddMemoryCache();
         services.AddHostedService<NotificationCleanupJob>();
         services.AddHostedService<MeetingReminderJob>();

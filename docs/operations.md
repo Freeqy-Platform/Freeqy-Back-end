@@ -1,6 +1,20 @@
 # Operations
 
-How to configure, run, watch, back up and recover the Freeqy API. The hosting itself is chosen in Phase 3.5; everything here works with `compose.yaml` today and carries over to any host.
+How to configure, run, watch, back up and recover the Freeqy API. The commands below use the local `compose.yaml`; the same steps apply on the server.
+
+## Deploy
+
+Production and staging run on one VPS with docker compose behind Caddy, deployed by GitHub Actions: see [deployment.md](deployment.md) (server setup, secrets, approving production, rollback). On the server each stack lives in `/opt/freeqy/<env>` and its services are `api`, `db` and `backup`, so translate the commands below like this:
+
+```bash
+cd /opt/freeqy/production                      # or staging
+export IMAGE_TAG="$(cat .current-tag)"
+dc() { docker compose -p freeqy-production --env-file deploy.env "$@"; }
+dc logs --tail 200 api                         # = docker compose logs freeqy-api
+dc exec backup bash /scripts/backup-db.sh      # one-off backup (the backup service always runs there)
+```
+
+Secrets there come from GitHub Environment secrets, written by the deploy job to `app.env`/`db.env` (mode 600); change them in GitHub and redeploy, not on the server. The API's port is `127.0.0.1:5000` (production) and `127.0.0.1:5001` (staging). The API trusts forwarded headers only from Caddy's fixed address on the `freeqy-edge` network (`ForwardedHeaders__KnownProxies__0=172.30.0.2`).
 
 ## Environments and secrets
 
@@ -80,6 +94,8 @@ Behind a proxy, rate limits are only per real client if forwarded headers are co
 
 ## Backups
 
+**Backups contain secrets.** Besides every user's data, ASP.NET Core Data Protection keys (used for email confirmation and password reset tokens and OAuth cookies) are stored unencrypted in the `DataProtectionKeys` table. Anyone with a backup can forge those tokens: store, copy and delete backups like secrets (encrypted, access-restricted).
+
 Full backups with `BACKUP DATABASE ... WITH CHECKSUM` (compressed) to a dated file `Freeqy_YYYYMMDD_HHMMSS.bak`, verified with `RESTORE VERIFYONLY`. Files older than `BACKUP_RETENTION_DAYS` (default 7) are deleted only after a successful backup.
 
 Scripts (`scripts/`), all configured through env vars (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` or `MSSQL_SA_PASSWORD`, `BACKUP_DIR`, `BACKUP_LOCAL_DIR`, `BACKUP_RETENTION_DAYS`); the password is passed to sqlcmd through `SQLCMDPASSWORD`, never on the command line:
@@ -106,7 +122,7 @@ docker compose exec db ls -l /var/opt/mssql/backup
 
 ### Copy backups off the server
 
-Backups on the same disk as the database don't survive losing that disk. Until Phase 3.5 picks storage, copy them out regularly:
+Backups on the same disk as the database don't survive losing that disk. Off-server storage is not automated yet: copy them out regularly:
 
 ```bash
 docker compose cp db:/var/opt/mssql/backup/Freeqy_20261221_020000.bak ./Freeqy_20261221_020000.bak

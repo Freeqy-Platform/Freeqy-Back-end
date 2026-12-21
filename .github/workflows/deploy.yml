@@ -1,0 +1,202 @@
+# Continuous deployment (see docs/deployment.md).
+#
+#   CI passes on a push to main  ->  publish images to GHCR  ->  deploy staging  ->  (approval)  ->  deploy production
+#   Manual run from main (workflow_dispatch) ->  publish (unless a tag is given)  ->  deploy the chosen environment only
+#
+# Notes:
+# - workflow_run only fires for this file as it exists on the default branch (main).
+# - Job conditions: a job with `needs` is skipped when any needed job was skipped, unless its `if:` contains a
+#   status function (`always()`, `!cancelled()`, ...). The deploy jobs use `!cancelled()` plus explicit checks of
+#   `needs.<job>.result`, because `publish` is legitimately skipped when redeploying an existing tag and
+#   `deploy-staging` is skipped for a manual production deploy. `!cancelled()` (not `always()`) so that cancelling
+#   the run stops the remaining jobs.
+# - Production approval: the `production` GitHub Environment has a required reviewer; the job waits there.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy
+        type: choice
+        options: [staging, production]
+        default: staging
+      tag:
+        description: Existing image tag to redeploy (a full 40-character commit sha). Empty = build and deploy main.
+        type: string
+        required: false
+        default: ""
+
+permissions: {}
+
+jobs:
+  # Decides what to deploy. Runs only for a successful CI run of a push to main, or a manual run (main only).
+  prepare:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+      tag: ${{ steps.meta.outputs.tag }}
+      publish: ${{ steps.meta.outputs.publish }}
+      api_image: ${{ steps.meta.outputs.api_image }}
+      db_image: ${{ steps.dbtag.outputs.db_image }}
+    steps:
+      - id: meta
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          # Manual runs only from main, so a branch build never pushes :main or reaches the environments.
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Run the Deploy workflow from the main branch (selected: $GITHUB_REF)"; exit 1
+          fi
+          if [ "$EVENT_NAME" = "workflow_run" ]; then sha="$RUN_SHA"; else sha="$GITHUB_SHA"; fi
+          # The deploy tag is always a full commit sha (the API image is tagged with it).
+          tag="${INPUT_TAG:-$sha}"
+          if [[ ! "$tag" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::tag must be a full 40-character lowercase commit sha"; exit 1
+          fi
+          # Publish unless a manual run asked to redeploy an existing tag.
+          if [ -n "$INPUT_TAG" ]; then publish=false; else publish=true; fi
+          owner="${GITHUB_REPOSITORY_OWNER,,}"   # GHCR image names must be lowercase
+          {
+            echo "sha=$sha"
+            echo "tag=$tag"
+            echo "publish=$publish"
+            echo "api_image=ghcr.io/$owner/freeqy-api"
+            echo "db_repo=ghcr.io/$owner/freeqy-mssql-fts"
+          } >> "$GITHUB_OUTPUT"
+          echo "Deploying commit $sha as tag $tag (publish: $publish)"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.sha }}
+          persist-credentials: false
+      # The SQL Server image is tagged by content: a new tag only when docker/mssql-fts changes.
+      # For a redeploy (manual run with a tag) this is computed from the checked-out main commit.
+      - id: dbtag
+        shell: bash
+        env:
+          DB_REPO: ${{ steps.meta.outputs.db_repo }}
+        run: |
+          hash="$(cd docker/mssql-fts && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)"
+          echo "db_image=$DB_REPO:fts-$hash" >> "$GITHUB_OUTPUT"
+          echo "SQL Server image: $DB_REPO:fts-$hash"
+
+  publish:
+    needs: prepare
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: created
+        shell: bash
+        run: echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      - name: Build and push API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/Freeqy.Api/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ needs.prepare.outputs.api_image }}:${{ needs.prepare.outputs.sha }}
+            ${{ needs.prepare.outputs.api_image }}:main
+          labels: |
+            org.opencontainers.image.title=freeqy-api
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ needs.prepare.outputs.sha }}
+            org.opencontainers.image.created=${{ steps.created.outputs.date }}
+          cache-from: type=gha,scope=freeqy-api
+          cache-to: type=gha,mode=max,scope=freeqy-api
+      - id: dbexists
+        name: Check whether the SQL Server image tag exists
+        shell: bash
+        env:
+          DB_IMAGE: ${{ needs.prepare.outputs.db_image }}
+        run: |
+          if docker buildx imagetools inspect "$DB_IMAGE" > /dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"; echo "$DB_IMAGE already exists: not rebuilt"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"; echo "$DB_IMAGE not found: building it"
+          fi
+      - name: Build and push SQL Server Full-Text image
+        if: steps.dbexists.outputs.exists == 'false'
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/mssql-fts
+          platforms: linux/amd64
+          push: true
+          tags: ${{ needs.prepare.outputs.db_image }}
+          # No time-based labels: the tag identifies the content.
+          labels: |
+            org.opencontainers.image.title=freeqy-mssql-fts
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=freeqy-mssql-fts
+          cache-to: type=gha,mode=max,scope=freeqy-mssql-fts
+
+  deploy-staging:
+    needs: [prepare, publish]
+    # Automatic after CI on main, or a manual run for staging. `publish` may be skipped (manual run with a tag),
+    # so accept success or skipped, but never failure.
+    if: >-
+      !cancelled() &&
+      needs.prepare.result == 'success' &&
+      (needs.publish.result == 'success' || needs.publish.result == 'skipped') &&
+      (github.event_name == 'workflow_run' || inputs.environment == 'staging')
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/deploy-env.yml
+    with:
+      environment: staging
+      sha: ${{ needs.prepare.outputs.sha }}
+      tag: ${{ needs.prepare.outputs.tag }}
+      api_image: ${{ needs.prepare.outputs.api_image }}
+      db_image: ${{ needs.prepare.outputs.db_image }}
+    secrets: inherit
+
+  deploy-production:
+    needs: [prepare, publish, deploy-staging]
+    # After CI on main: only when staging was deployed successfully (the same tag), then it waits for the
+    # production environment's required reviewer. Manual run for production: runs alone (deploy-staging skipped).
+    if: >-
+      !cancelled() &&
+      needs.prepare.result == 'success' &&
+      (
+        (github.event_name == 'workflow_run' && needs.deploy-staging.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && inputs.environment == 'production' &&
+          (needs.publish.result == 'success' || needs.publish.result == 'skipped'))
+      )
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/deploy-env.yml
+    with:
+      environment: production
+      sha: ${{ needs.prepare.outputs.sha }}
+      tag: ${{ needs.prepare.outputs.tag }}
+      api_image: ${{ needs.prepare.outputs.api_image }}
+      db_image: ${{ needs.prepare.outputs.db_image }}
+    secrets: inherit

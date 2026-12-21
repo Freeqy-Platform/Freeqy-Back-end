@@ -1,0 +1,45 @@
+# Shared reverse proxy for every Freeqy stack on the server (TLS with automatic Let's Encrypt certificates).
+# Lives in /opt/freeqy/edge with the Caddyfile and edge.env. Start it with deploy/scripts/edge-up.sh:
+#   docker compose -p freeqy-edge --env-file edge.env up -d
+# It owns the `freeqy-edge` network; each app stack's api joins it as freeqy-<env>-api.
+name: freeqy-edge
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?Set API_DOMAIN in edge.env}
+      STAGING_API_DOMAIN: ${STAGING_API_DOMAIN:?Set STAGING_API_DOMAIN in edge.env}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in edge.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data # certificates and ACME account: keep it, or Let's Encrypt rate limits may bite
+      - caddy-config:/config
+    networks:
+      freeqy-edge:
+        # Fixed address: the APIs trust X-Forwarded-* from this proxy only (ForwardedHeaders__KnownProxies__0)
+        ipv4_address: 172.30.0.2
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+networks:
+  freeqy-edge:
+    name: freeqy-edge
+    # Fixed subnet so Caddy can keep 172.30.0.2 (the only proxy the APIs trust)
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  caddy-data:
+  caddy-config:

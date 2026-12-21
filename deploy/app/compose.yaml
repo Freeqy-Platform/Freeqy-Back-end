@@ -1,0 +1,129 @@
+# One Freeqy app stack (staging or production): API + SQL Server (Full-Text Search) + nightly backups.
+# Lives in /opt/freeqy/<env>/ next to:
+#   deploy.env  non-secret settings, used for ${...} interpolation below (--env-file deploy.env)
+#   app.env     API secrets (.NET env vars such as Jwt__Key), mode 600, loaded with env_file
+#   db.env      MSSQL_SA_PASSWORD, mode 600, loaded with env_file
+#   scripts/    backup-db.sh, backup-loop.sh (from the repo's scripts/) and the deploy scripts
+# Started only by deploy/scripts/deploy.sh:
+#   IMAGE_TAG=<tag> docker compose -p freeqy-<env> --env-file deploy.env up -d
+# Needs the external `freeqy-edge` network (created by the edge stack).
+# Secrets are never interpolated here: they reach the containers through env_file only.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  api:
+    image: ${API_IMAGE:?Set API_IMAGE in deploy.env}:${IMAGE_TAG:?IMAGE_TAG is required (set by deploy.sh)}
+    restart: unless-stopped
+    env_file:
+      - app.env
+    environment:
+      # Staging runs as Production too, on purpose: the startup secrets check, HSTS and production behaviour
+      # are exercised before the same image reaches production
+      ASPNETCORE_ENVIRONMENT: Production
+      Database__MigrateOnStartup: "true"
+      # Trust X-Forwarded-* only from Caddy's fixed address (deploy/edge/compose.yaml), not the whole edge
+      # network: another stack's api on that network can't spoof client IPs
+      ForwardedHeaders__KnownProxies__0: 172.30.0.2
+      ForwardedHeaders__TrustAll: "false"
+    ports:
+      # Loopback only: used by deploy.sh for the health check. Public traffic goes through Caddy.
+      - "127.0.0.1:${API_HOST_PORT:?Set API_HOST_PORT in deploy.env}:8080"
+    networks:
+      backend: {}
+      freeqy-edge:
+        aliases:
+          - freeqy-${DEPLOY_ENV:?Set DEPLOY_ENV (staging or production) in deploy.env}-api
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 768m
+    read_only: true
+    tmpfs:
+      # Kestrel buffers large multipart uploads to temp files; .NET also keeps its diagnostics sockets here
+      - /tmp:size=256m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
+  db:
+    image: ${DB_IMAGE:?Set DB_IMAGE in deploy.env}
+    restart: unless-stopped
+    env_file:
+      - db.env
+    environment:
+      ACCEPT_EULA: "Y"
+      # Express is free for production (10 GB per database). Developer may NOT be used in production.
+      # With a paid licence set Standard/Enterprise or a product key in deploy.env.
+      MSSQL_PID: ${MSSQL_PID:-Express}
+      # Two SQL Servers share one VPS: cap each one (SQL Server needs at least 2048 MB)
+      MSSQL_MEMORY_LIMIT_MB: ${MSSQL_MEMORY_LIMIT_MB:-2048}
+    volumes:
+      - sql-data:/var/opt/mssql
+      # BACKUP DATABASE writes here (server-side path); shared with the backup service
+      - sql-backups:/var/opt/mssql/backup
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/1433' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    stop_grace_period: 60s
+    # MSSQL_MEMORY_LIMIT_MB plus headroom for the rest of the process
+    mem_limit: ${DB_MEM_LIMIT:-2560m}
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
+  # Nightly full backup with sqlcmd (same image as db, which ships /opt/mssql-tools18). deploy.sh also runs
+  # backup-db.sh in this container before every image switch. Root only to chown the backup volume and prune.
+  backup:
+    image: ${DB_IMAGE:?Set DB_IMAGE in deploy.env}
+    restart: unless-stopped
+    user: root
+    entrypoint: ["bash", "/scripts/backup-loop.sh"]
+    env_file:
+      - db.env # MSSQL_SA_PASSWORD (backup-db.sh falls back to it when DB_PASSWORD is unset)
+    environment:
+      DB_HOST: db
+      DB_PORT: "1433"
+      DB_NAME: Freeqy
+      DB_USER: sa
+      BACKUP_DIR: /var/opt/mssql/backup
+      BACKUP_LOCAL_DIR: /var/opt/mssql/backup
+      BACKUP_DIR_OWNER: "10001:10001"
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}
+      BACKUP_TIME: ${BACKUP_TIME:-02:00}
+      # Express can't compress backups
+      BACKUP_COMPRESSION: ${BACKUP_COMPRESSION:-false}
+    volumes:
+      - ./scripts:/scripts:ro
+      - sql-backups:/var/opt/mssql/backup
+    networks:
+      - backend
+    mem_limit: 256m
+    depends_on:
+      db:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
+networks:
+  # Private to this stack, no internet access: db and backup are reachable only from the api
+  backend:
+    internal: true
+  freeqy-edge:
+    external: true
+
+volumes:
+  sql-data:
+  sql-backups:
