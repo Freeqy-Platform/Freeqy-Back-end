@@ -152,6 +152,17 @@ public sealed partial class Project : Entity, IAuditable, ISoftDeletable
     /// <summary>Set when <see cref="OwnerType"/> is Team.</summary>
     public Guid? OwnerTeamId { get; private set; }
 
+    /// <summary>
+    /// Set by an admin (moderation). A suspended project is hidden from everyone but its members, managers and supervisors
+    /// (like a private one) and is read-only for them: no edits, status changes, invitations or new members.
+    /// </summary>
+    public DateTime? SuspendedAt { get; private set; }
+
+    public bool IsSuspended => SuspendedAt is not null;
+
+    /// <summary>Public and not suspended: what outsiders may see.</summary>
+    public bool IsPublic => Visibility == ProjectVisibility.Public && SuspendedAt is null;
+
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
     public DateTime? DeletedAt { get; set; }
@@ -175,6 +186,9 @@ public sealed partial class Project : Entity, IAuditable, ISoftDeletable
     {
         if (!team.CanManage(creatorId))
             return ProjectErrors.NotTeamManager;
+
+        if (team.IsSuspended)
+            return TeamErrors.Suspended;
 
         var project = new Project { OwnerType = ProjectOwnerType.Team, OwnerTeamId = team.Id, Status = ProjectStatus.Planning };
         project.SetDetails(details);
@@ -208,12 +222,32 @@ public sealed partial class Project : Entity, IAuditable, ISoftDeletable
 
     public bool IsMember(Guid userId) => MemberOf(userId) is not null;
 
-    public bool IsVisibleTo(ProjectActor actor) => Visibility == ProjectVisibility.Public || actor.Role is not null || actor.IsSupervisor;
+    public bool IsVisibleTo(ProjectActor actor) => IsPublic || actor.Role is not null || actor.IsSupervisor;
+
+    /// <summary>Admin only (the caller checks the role). Suspending twice changes nothing.</summary>
+    public void Suspend(DateTime now)
+    {
+        if (IsSuspended)
+            return;
+
+        SuspendedAt = now;
+    }
+
+    public void Unsuspend()
+    {
+        if (!IsSuspended)
+            return;
+
+        SuspendedAt = null;
+    }
 
     public Result Update(ProjectActor actor, ProjectDetails details)
     {
         if (!actor.CanManage)
             return ProjectErrors.NotAllowed;
+
+        if (IsSuspended)
+            return ProjectErrors.Suspended;
 
         SetDetails(details);
         Raise(new ProjectUpdated(Id, actor.UserId));
@@ -225,6 +259,9 @@ public sealed partial class Project : Entity, IAuditable, ISoftDeletable
     {
         if (!actor.CanManage)
             return ProjectErrors.NotAllowed;
+
+        if (IsSuspended)
+            return ProjectErrors.Suspended;
 
         if (status == Status)
             return Result.Success();
@@ -246,6 +283,9 @@ public sealed partial class Project : Entity, IAuditable, ISoftDeletable
         // Only the owner hands out the Lead role
         if (role == ProjectRole.Lead && !actor.IsOwner)
             return ProjectErrors.NotAllowed;
+
+        if (IsSuspended)
+            return ProjectErrors.Suspended;
 
         if (Status == ProjectStatus.Archived)
             return ProjectErrors.Archived;
@@ -275,6 +315,9 @@ public sealed partial class Project : Entity, IAuditable, ISoftDeletable
         if (!invitation.IsPending(now))
             return ProjectErrors.InvitationNotPending;
 
+        if (IsSuspended)
+            return ProjectErrors.Suspended;
+
         if (Status == ProjectStatus.Archived)
             return ProjectErrors.Archived;
 
@@ -296,7 +339,8 @@ public sealed partial class Project : Entity, IAuditable, ISoftDeletable
     /// Team managers of a team-owned project aren't members here; the opening scope covers them.
     /// </summary>
     public Error? JoinBlocker(Guid userId) =>
-        Status == ProjectStatus.Archived ? ProjectErrors.Archived
+        IsSuspended ? ProjectErrors.Suspended
+        : Status == ProjectStatus.Archived ? ProjectErrors.Archived
         : IsMember(userId) ? ProjectErrors.AlreadyMember
         : _members.Count >= MaxMembers ? ProjectErrors.ProjectFull
         : null;
@@ -343,6 +387,23 @@ public sealed partial class Project : Entity, IAuditable, ISoftDeletable
 
         invitation.Respond(InvitationStatus.Cancelled, now);
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Cancels, without events or notifications, the pending invitations where one of the two users invited the other
+    /// (used when one blocks the other). Returns how many were cancelled.
+    /// </summary>
+    public int CancelInvitationsBetween(Guid userA, Guid userB, DateTime now)
+    {
+        var cancelled = 0;
+        foreach (var invitation in _invitations.Where(i => i.IsPending(now) &&
+                     (i.InvitedById == userA && i.InviteeId == userB || i.InvitedById == userB && i.InviteeId == userA)))
+        {
+            invitation.Respond(InvitationStatus.Cancelled, now);
+            cancelled++;
+        }
+
+        return cancelled;
     }
 
     /// <summary>Owner only. Makes a member Lead or Member.</summary>
@@ -408,6 +469,10 @@ public sealed partial class Project : Entity, IAuditable, ISoftDeletable
         if (!actor.IsOwner)
             return ProjectErrors.NotAllowed;
 
+        // Kept as evidence while an admin's suspension lasts
+        if (IsSuspended)
+            return ProjectErrors.Suspended;
+
         // The persistence layer turns the delete into a soft delete
         Raise(new ProjectDeleted(Id, actor.UserId, _members.Select(m => m.UserId).ToList()));
         return Result.Success();
@@ -424,6 +489,12 @@ public sealed partial class Project : Entity, IAuditable, ISoftDeletable
 
         if (!actor.IsOwner || OwnerUserId != actor.UserId)
             return ProjectErrors.NotAllowed;
+
+        if (IsSuspended)
+            return ProjectErrors.Suspended;
+
+        if (team.IsSuspended)
+            return TeamErrors.Suspended;
 
         if (!team.CanManage(actor.UserId))
             return ProjectErrors.NotTeamManager;

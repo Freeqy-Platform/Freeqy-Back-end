@@ -55,6 +55,10 @@ public sealed class ScheduleMeetingCommandHandler(IApplicationDbContext db, ICur
         if (host.Guard(userId, notFound) is { } denied)
             return denied;
 
+        // A suspended project or team is read-only: no new meetings
+        if (host.Suspended is { } suspended)
+            return suspended;
+
         var details = command.ToDetails();
         var scheduled = host.ProjectId is { } id
             ? Meeting.ScheduleForProject(id, host.Scope, userId, details, command.AttendeeIds, now)
@@ -99,6 +103,9 @@ public sealed class UpdateMeetingCommandHandler(IApplicationDbContext db, ICurre
 
         if (host.Guard(userId, MeetingErrors.NotFound) is { } denied)
             return denied;
+
+        if (host.Suspended is { } suspended)
+            return suspended;
 
         var updated = meeting.Update(host.Scope, userId, command.ToDetails(), command.AttendeeIds, timeProvider.GetUtcNow().UtcDateTime);
         if (updated.IsFailure)

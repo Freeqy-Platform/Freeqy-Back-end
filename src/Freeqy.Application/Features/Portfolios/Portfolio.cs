@@ -3,6 +3,7 @@ using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
 using Freeqy.Application.Features.Endorsements;
+using Freeqy.Application.Features.Moderation;
 using Freeqy.Domain.Activities;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Endorsements;
@@ -131,7 +132,7 @@ public sealed record PortfolioTechnologyResponse(Guid TechnologyId, string Name,
 
 /// <summary>
 /// Anyone (signed in or not) reads a portfolio by username. A missing, unconfirmed, blocked or private account gives
-/// 404. Hidden projects are left out.
+/// 404, and so does a user the signed-in caller blocked or was blocked by. Hidden projects are left out.
 /// </summary>
 public sealed record GetPortfolioQuery(string UserName) : IQuery<PortfolioResponse>;
 
@@ -140,7 +141,7 @@ internal sealed class GetPortfolioQueryValidator : AbstractValidator<GetPortfoli
     public GetPortfolioQueryValidator() => RuleFor(x => x.UserName).NotEmpty().MaximumLength(256);
 }
 
-public sealed class GetPortfolioQueryHandler(IApplicationDbContext db, UserManager<User> userManager)
+public sealed class GetPortfolioQueryHandler(IApplicationDbContext db, UserManager<User> userManager, ICurrentUser currentUser)
     : IQueryHandler<GetPortfolioQuery, PortfolioResponse>
 {
     public async ValueTask<Result<PortfolioResponse>> Handle(GetPortfolioQuery query, CancellationToken cancellationToken)
@@ -150,6 +151,9 @@ public sealed class GetPortfolioQueryHandler(IApplicationDbContext db, UserManag
             .FirstOrDefaultAsync(u => u.NormalizedUserName == normalized && u.EmailConfirmed && u.BlockedAt == null, cancellationToken);
 
         if (user is null || user.IsPortfolioPrivate)
+            return PortfolioErrors.NotFound;
+
+        if (currentUser.Id is { } me && await db.IsBlockedBetweenAsync(me, user.Id, cancellationToken))
             return PortfolioErrors.NotFound;
 
         return await PortfolioReader.BuildAsync(db, user, ownerView: false, cancellationToken);
@@ -320,7 +324,7 @@ internal static class PortfolioReader
         List<ShownProject> projects = ids.Count == 0
             ? []
             : await db.Projects.AsNoTracking()
-                .Where(p => ids.Contains(p.Id) && p.Visibility == ProjectVisibility.Public && statuses.Contains(p.Status))
+                .Where(p => ids.Contains(p.Id) && p.Visibility == ProjectVisibility.Public && p.SuspendedAt == null && statuses.Contains(p.Status))
                 .Select(p => new ShownProject(p.Id, p.Name, p.Description, p.Status, p.Type, p.CategoryId, p.StartDate, p.EndDate, p.OwnerTeamId, p.CreatedAt))
                 .ToListAsync(cancellationToken);
 
@@ -354,7 +358,7 @@ internal static class PortfolioReader
         // A private team's name never shows
         var teamIds = projects.Where(p => p.OwnerTeamId is not null).Select(p => p.OwnerTeamId!.Value).Distinct().ToList();
         var teams = await db.Teams.AsNoTracking()
-            .Where(t => teamIds.Contains(t.Id) && t.Visibility == TeamVisibility.Public)
+            .Where(t => teamIds.Contains(t.Id) && t.Visibility == TeamVisibility.Public && t.SuspendedAt == null)
             .ToDictionaryAsync(t => t.Id, t => t.Name, cancellationToken);
 
         var technologies = (await db.ProjectTechnologies.AsNoTracking()
@@ -399,13 +403,16 @@ internal static class PortfolioReader
             .Select(g => new { ProjectId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(r => r.ProjectId, r => r.Count, cancellationToken);
 
-        // Accepted endorsements on the member projects shown, by writers who aren't blocked
+        // Accepted endorsements on the member projects shown, by writers who aren't blocked (by an admin, or with the user)
         var endorsementRows = memberIds.Count == 0
             ? []
             : await db.Endorsements.AsNoTracking().Include(e => e.Skills)
                 .Where(e => e.EndorsedUserId == userId && e.Status == EndorsementStatus.Accepted && memberIds.Contains(e.ProjectId) &&
                             (ownerView || !e.IsHidden) &&
-                            db.Users.Any(u => u.Id == e.AuthorId && u.BlockedAt == null))
+                            db.Users.Any(u => u.Id == e.AuthorId && u.BlockedAt == null) &&
+                            // The public view leaves out writers the user blocked or was blocked by, while the block lasts
+                            (ownerView || !db.UserBlocks.Any(b => (b.BlockerId == e.AuthorId && b.BlockedId == userId) ||
+                                                                  (b.BlockerId == userId && b.BlockedId == e.AuthorId))))
                 .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id)
                 .ToListAsync(cancellationToken);
         var authors = await EndorsementReader.PeopleAsync(db, endorsementRows.Select(e => e.AuthorId).Distinct().ToList(), cancellationToken);

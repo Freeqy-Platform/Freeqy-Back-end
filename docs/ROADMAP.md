@@ -1,6 +1,6 @@
 # Freeqy Back-end Roadmap
 
-> آخر تحديث: 2026-12-21 (المرحلة 3.2 Endorsements و Project Showcase). المالك: back-end (مطور واحد). الهدف: تجهيز المنصة للنشر العام، وبعدها التوسع للفريلانس.
+> آخر تحديث: 2026-12-21 (المرحلة 3.3 Moderation و Trust). المالك: back-end (مطور واحد). الهدف: تجهيز المنصة للنشر العام، وبعدها التوسع للفريلانس.
 
 ## الرؤية
 
@@ -168,7 +168,7 @@ tests/
   - [x] صفحة public للمستخدم بالـ username (من غير تسجيل دخول)، فيها المشاريع الـ public (Active و Completed)، والدور (الحالي أو الأخير)، والمساهمة من الـ Activity Log (tasks اتعملت وخلصت، milestones اتسلّمت واتعملها approve، وعدد الـ activity)، والـ technologies، وقائمة منفصلة للمشاريع اللي كان Supervisor عليها. المستخدم يقدر يخبّي مشروع أو يخلي الـ portfolio كله private. ✅ (3.1، التفاصيل في `docs/HANDOFF.md`)
   - [x] Endorsement من الـ Owner/Lead أو الـ Supervisor على مساهمة العضو في مشروع Active أو Completed: نص (20-1000 حرف) ولحد 3 skills، واحد لكل كاتب وعضو ومشروع. العضو يوافق أو يرفض، ويقدر يخبّي اللي وافق عليه. الكاتب يعدّل (يرجع للموافقة) أو يمسح. يظهر في الـ portfolio (مش للمشاريع الـ private)، وعدده في الـ public profile، وفيه notifications. ✅ (3.2)
   - [x] صفحة Showcase للمشروع المكتمل (anonymous): ملخص ووصف markdown، لينك demo و repo ولحد 5 لينكات تانية، لحد 8 صور public بترتيب و cover، والأعضاء بأدوارهم ومساهماتهم. الـ Owner/Lead يعدّلوها وينشروها، وبتظهر بس لما المشروع يبقى Public و Completed. مسح المشروع بيمسحها بصورها، والـ portfolio بيربط بيها. ✅ (3.2، التفاصيل في `docs/HANDOFF.md`)
-- **Moderation و Trust:** report (مستخدم، مشروع، رسالة)، و block بين المستخدمين، و admin dashboard endpoints، و rate limits مراجعة.
+- [x] **Moderation و Trust:** report على المستخدم والمشروع والـ team والرسالة والـ endorsement والـ showcase (أسباب ثابتة، Open/InReview/Resolved/Dismissed)، و block كامل في الاتجاهين بين المستخدمين (DMs، دعوات، endorsements، join requests، بحث، بروفايل، portfolio)، و admin dashboard (إحصائيات، مستخدمين، طابور reports بإجراءات: مسح المحتوى أو suspend أو block الحساب)، و rate limits للـ routes الحساسة مع Retry-After. ✅ (3.3، التفاصيل في `docs/HANDOFF.md`)
 - **Production readiness:**
   - Secrets في env أو Key Vault.
   - HTTPS، و security headers.

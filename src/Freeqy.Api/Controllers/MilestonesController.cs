@@ -6,6 +6,7 @@ using Freeqy.Domain.Milestones;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Freeqy.Api.Controllers;
 
@@ -89,6 +90,7 @@ public sealed class MilestonesController(ISender sender) : ApiController
 
     /// <summary>Managers invite an email (registered or not). At most 2 supervisors, pending invitations included.</summary>
     [HttpPost("projects/{projectId:guid}/supervisors/invitations")]
+    [EnableRateLimiting(RateLimitPolicies.Invitations)]
     [ProducesResponseType<CreatedResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> InviteSupervisor(Guid projectId, InviteSupervisorRequest request, CancellationToken cancellationToken) =>
         Match(await sender.Send(new InviteSupervisorCommand(projectId, request.Email), cancellationToken),

@@ -2,7 +2,9 @@ using FluentValidation;
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
+using Freeqy.Application.Features.Moderation;
 using Freeqy.Domain.Common;
+using Freeqy.Domain.Moderation;
 using Freeqy.Domain.Teams;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,7 +12,7 @@ namespace Freeqy.Application.Features.Teams;
 
 // ---------- Invite ----------
 
-/// <summary>Owner or Admin invites a user. Only the Owner can invite someone as Admin. Invitations expire after 14 days.</summary>
+/// <summary>Owner or Admin invites a user. Only the Owner can invite someone as Admin. Invitations expire after 14 days. Users blocked either way with the inviter can't be invited (403).</summary>
 public sealed record InviteToTeamCommand(Guid TeamId, Guid UserId, TeamRole Role = TeamRole.Member) : ICommand<Guid>;
 
 internal sealed class InviteToTeamCommandValidator : AbstractValidator<InviteToTeamCommand>
@@ -42,6 +44,9 @@ public sealed class InviteToTeamCommandHandler(IApplicationDbContext db, ICurren
             u => u.Id == command.UserId && u.EmailConfirmed && u.BlockedAt == null, cancellationToken);
         if (!inviteeExists)
             return TeamErrors.InviteeNotFound;
+
+        if (await db.IsBlockedBetweenAsync(actorId, command.UserId, cancellationToken))
+            return UserBlockErrors.Blocked;
 
         var invitation = team.Invite(actorId, command.UserId, command.Role, now);
         if (invitation.IsFailure)
@@ -139,6 +144,10 @@ public sealed class AcceptTeamInvitationCommandHandler(IApplicationDbContext db,
             : await db.LoadTeamAsync(teamId.Value, cancellationToken, invitations: i => i.Id == command.InvitationId);
         if (team is null)
             return TeamErrors.InvitationNotFound;
+
+        var inviterId = team.Invitations.FirstOrDefault(i => i.Id == command.InvitationId)?.InvitedById;
+        if (inviterId is { } inviter && await db.IsBlockedBetweenAsync(userId, inviter, cancellationToken))
+            return UserBlockErrors.Blocked;
 
         if (await db.MembershipCountAsync(userId, cancellationToken) >= Team.MaxMembershipsPerUser)
             return TeamErrors.TooManyMemberships;

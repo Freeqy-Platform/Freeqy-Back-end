@@ -2,6 +2,7 @@ using FluentValidation;
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
+using Freeqy.Application.Features.Moderation;
 using Freeqy.Application.Features.Teams;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Messaging;
@@ -74,6 +75,10 @@ public sealed class ListConversationsQueryHandler(IApplicationDbContext db, ICur
         var titles = await db.TitlesAsync(
             page.Items.Select(r => (r.Id, r.Type, r.TeamId, r.ProjectId, r.Name)).ToList(), userId, cancellationToken);
 
+        // A DM with a user blocked either way is read-only while the block lasts
+        var blocked = await db.BlockedAmongAsync(
+            userId, titles.Values.Where(t => t.OtherUser is not null).Select(t => t.OtherUser!.UserId).Distinct().ToList(), cancellationToken);
+
         var items = page.Items.Select(r => new ConversationSummaryResponse(
                 r.Id,
                 r.Type,
@@ -82,7 +87,8 @@ public sealed class ListConversationsQueryHandler(IApplicationDbContext db, ICur
                 r.ProjectId,
                 r.IsPrivate,
                 r.ArchivedAt != null,
-                r.LeftAt == null && r.ArchivedAt == null,
+                r.LeftAt == null && r.ArchivedAt == null &&
+                !(r.Type == ConversationType.Direct && titles[r.Id].OtherUser is { } other && blocked.Contains(other.UserId)),
                 titles[r.Id].OtherUser,
                 r.LastMessage,
                 r.UnreadCount,
@@ -114,7 +120,7 @@ public sealed class GetConversationQueryHandler(IApplicationDbContext db, ICurre
 
 // ---------- Start a DM ----------
 
-/// <summary>Returns the caller's DM with the user, creating it the first time.</summary>
+/// <summary>Returns the caller's DM with the user, creating it the first time. 404 when the two are blocked either way.</summary>
 public sealed record StartDirectConversationCommand(Guid UserId) : ICommand<Guid>;
 
 internal sealed class StartDirectConversationCommandValidator : AbstractValidator<StartDirectConversationCommand>
@@ -130,6 +136,10 @@ public sealed class StartDirectConversationCommandHandler(IApplicationDbContext 
         var userId = currentUser.Id!.Value;
         if (userId == command.UserId)
             return MessagingErrors.CannotMessageYourself;
+
+        // A user blocked either way looks like a user that doesn't exist
+        if (await db.IsBlockedBetweenAsync(userId, command.UserId, cancellationToken))
+            return MessagingErrors.UserNotFound;
 
         var key = Conversation.DirectKeyFor(userId, command.UserId);
         var existing = await db.Conversations.Where(c => c.DirectKey == key).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(cancellationToken);
@@ -207,12 +217,24 @@ public sealed class GetTeamConversationQueryHandler(IApplicationDbContext db, IC
 
 // ---------- Hub access ----------
 
-/// <summary>Used by the chat hub: may the user join the conversation's realtime group (active participant only)?</summary>
-public sealed record CanJoinConversationQuery(Guid ConversationId, Guid UserId) : IQuery<bool>;
+/// <summary>
+/// Used by the chat hub: may the user join the conversation's realtime group (active participant only)? With
+/// <paramref name="ToWrite"/> (typing), a DM made read-only by a block between the two also says no.
+/// </summary>
+public sealed record CanJoinConversationQuery(Guid ConversationId, Guid UserId, bool ToWrite = false) : IQuery<bool>;
 
 public sealed class CanJoinConversationQueryHandler(IApplicationDbContext db) : IQueryHandler<CanJoinConversationQuery, bool>
 {
-    public async ValueTask<Result<bool>> Handle(CanJoinConversationQuery query, CancellationToken cancellationToken) =>
-        await db.ConversationParticipants.AnyAsync(
+    public async ValueTask<Result<bool>> Handle(CanJoinConversationQuery query, CancellationToken cancellationToken)
+    {
+        var participant = await db.ConversationParticipants.AnyAsync(
             p => p.ConversationId == query.ConversationId && p.UserId == query.UserId && p.LeftAt == null, cancellationToken);
+        if (!participant || !query.ToWrite)
+            return participant;
+
+        // Group conversations aren't affected by blocks
+        var isDirect = await db.Conversations.AnyAsync(
+            c => c.Id == query.ConversationId && c.Type == ConversationType.Direct, cancellationToken);
+        return !isDirect || !await db.IsDirectBlockedAsync(query.ConversationId, query.UserId, cancellationToken);
+    }
 }

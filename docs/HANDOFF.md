@@ -1,10 +1,10 @@
-# Handoff: Phase 3.2 done, Phase 3.3 next
+# Handoff: Phase 3.3 done, Phase 3.4 next
 
-> Last updated 2026-12-21 (Phase 3.2 Endorsements and Project Showcase). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
+> Last updated 2026-12-21 (Phase 3.3 Moderation and Trust). Read this first in a new session, then `docs/ROADMAP.md` and `docs/adr/0001-clean-architecture.md`.
 
 ## Where things stand
 
-- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications), PR #39 (Meetings), PR #40 (Phase 1 cleanup), PR #41 (Phase 2.1 Openings and Join Requests), PR #42 (Phase 2.2 Discovery and Matching), PR #43 (Phase 2.3 Tasks and Kanban), PR #44 (Phase 2.4 Milestones), PR #45 (Phase 2.5 Resources and Files), PR #46 (Phase 2.6 Activity Log) and PR #47 (Phase 3.1 Public Portfolio). Phase 3.2 is on `feat/phase-3.2-endorsements-showcase` with its own PR. Open a new branch and PR per sub-phase.
+- Branch: `refactor/clean-architecture`. Merged to `main` through PR #33 (foundation + Identity), PR #34 (Catalog + Users), PR #35 (Teams), PR #36 (Projects), PR #37 (Messaging), PR #38 (Notifications), PR #39 (Meetings), PR #40 (Phase 1 cleanup), PR #41 (Phase 2.1 Openings and Join Requests), PR #42 (Phase 2.2 Discovery and Matching), PR #43 (Phase 2.3 Tasks and Kanban), PR #44 (Phase 2.4 Milestones), PR #45 (Phase 2.5 Resources and Files), PR #46 (Phase 2.6 Activity Log) PR #47 (Phase 3.1 Public Portfolio) and PR #48 (Phase 3.2 Endorsements and Showcase). Phase 3.3 is on `feat/phase-3.3-moderation-trust` with its own PR. Open a new branch and PR per sub-phase.
 - **Phase 0 (hardening the legacy API): done.** Commits `433f6d9` and `aa8e261`.
 - **Phase 1 (Clean Architecture): done.** Every module is ported and merged (Meetings, the last one, in PR #39). The cleanup removed the legacy project.
   - New solution under `src/` (Domain, Application, Infrastructure, Api) and `tests/` (Architecture, Application.UnitTests, Api.IntegrationTests), on .NET 10.
@@ -16,8 +16,24 @@
 - **Phase 2.5 (Resources and Files): done** (merged in PR #45).
 - **Phase 2.6 (Activity Log): done** (merged in PR #46). **Phase 2 is done.**
 - **Phase 3.1 (Public Portfolio): done** (merged in PR #47).
-- **Phase 3.2 (Endorsements and Project Showcase): built**, see below. Next is 3.3 (Moderation and Trust).
-- All tests pass: 5 architecture, 268 unit, 172 integration (Testcontainers SQL Server 2022 + Full-Text Search, needs Docker running).
+- **Phase 3.2 (Endorsements and Project Showcase): done** (merged in PR #48).
+- **Phase 3.3 (Moderation and Trust): built**, see below. Next is 3.4 (Production readiness).
+- All tests pass: 5 architecture, 319 unit, 249 integration (Testcontainers SQL Server 2022 + Full-Text Search, needs Docker running).
+
+### Moderation and Trust (what was built, Phase 3.3)
+
+- Domain (`Freeqy.Domain.Moderation`): `Report` (table `Reports`; `TargetType` User/Project/Team/Message/Endorsement/Showcase, `TargetId` (the project id for a showcase), `TargetOwnerId` (the user, owning user or team Owner, sender, writer), `Reason`, `Details` 1000, `Snapshot` 2000 (the target's text when reported), `Status` Open/InReview/Resolved/Dismissed, reviewer, `Action` None/RemoveContent/BlockUser, `AdminNote` 1000, closed by/at; filtered unique index: one open report per reporter and target). Events `ReportClosed` (to the reporter) and `ReportedContentRemoved` (to the owner, raised only by the report the admin acted on, and only when something was really removed). `UserBlock` (table `UserBlocks`, unique `(BlockerId, BlockedId)`, check not self, up to 500 per user, event `UserBlocked`).
+- Suspension: `Project.SuspendedAt` / `Team.SuspendedAt` with `IsSuspended`, `IsPublic` (Public and not suspended), `Suspend`, `Unsuspend`. A suspended project or team is hidden from outsiders like a private one (404, out of every list, search, discovery, openings browse, portfolio, showcase, public endorsements) and read-only for members: edit, status, delete, move to team, invitations (members and supervisors), accepting, join requests, board/milestones/resources (`BoardScope.IsReadOnly`), opening create/edit/reopen, meeting schedule/edit, showcase edits, endorsement writing all give 409 `Project.Suspended` / `Team.Suspended` (or `Task.BoardReadOnly`). Role changes, removing members, leaving, closing openings and cancelling meetings still work. A suspended team gets no new projects. Details responses have `isSuspended`.
+- `ProjectShowcase.RemovedByAdminAt`: an admin takedown unpublishes it and publishing gives 409 `Showcase.RemovedByAdmin` until an admin restores it.
+- `ReportsController` (`[Authorize]`): `POST /api/v1/reports` (`targetType`, `targetId`, `reason`, `details?`; 201; the reporter must see the target, else 404 `Report.TargetNotFound`; self 400; Other without details 400; open duplicate 409 `Report.AlreadyReported`; rate limit `reports`), `GET /api/v1/reports/mine` (no admin note, action, reviewer, owner or snapshot). Nobody is notified on create. Reporting someone you blocked is allowed.
+- `BlocksController` at `/api/v1/users/me/blocks`: `GET` (users the caller blocked; no email/phone), `PUT {userId}` (204, idempotent; self 400; unknown/unconfirmed/account-blocked 404; 409 `UserBlock.TooMany`), `DELETE {userId}` (204, idempotent). Commands are `BlockMemberCommand`/`UnblockMemberCommand` (the admin account block keeps `BlockUserCommand`).
+- `UserBlockedHandler` (no notifications): cancels pending team/project invitations between the two, quietly rejects pending join requests in both directions on openings the other manages (`Opening.RejectQuietly`, no event), deletes pending endorsements between them. Accepted endorsements stay but are left out of public views while blocked.
+- Block enforcement (mutual, never says who blocked whom): DM start 404 `Conversation.UserNotFound`; posting/editing in the DM 403 `Conversation.ReadOnly` (`canWrite` false; deleting your own message still works; typing refused); team/project/supervisor invitations and accepting them 403 `UserBlock.Blocked`; endorsements: writing, editing and accepting 403 (declining works); join requests: applying when blocked with any manager of the host and accepting 403; user search, suggested members leave them out; public profile and portfolio 404 for the signed-in pair (anonymous unaffected). Shared projects and group chats are untouched.
+- `AdminController` at `/api/v1/admin` (`[Authorize(Roles = Admin)]`): `GET stats` (users total/confirmed/blocked/new 7 and 30 days, projects by status and suspended, teams, open openings, open reports, pending skills, sign-ups per day for 30 days), `GET users?search=&blocked=&confirmed=&role=` and `GET users/{id}` (email, phone and counts; admin only), `GET reports?status=&targetType=&reason=` (grouped by target, default open, ordered by count), `GET reports/{id}` (report, other reports on the target, the target's current state), `POST reports/{id}/review`, `POST reports/{id}/resolve` (`action`, `note?`; RemoveContent: message removed (files deleted), endorsement deleted, showcase taken down, project/team suspended; BlockUser: the owner's account blocked and sessions revoked, admins refused; every open report on the target is closed), `POST reports/{id}/dismiss` (`note?`, closes all open reports on the target), `POST projects/{id}/unsuspend`, `POST teams/{id}/unsuspend`, `POST projects/{id}/showcase/restore`. `IApplicationDbContext` now exposes Identity's `Roles` and `UserRoles`.
+- Notifications: `ReportResolved` (to the reporter, can be turned off; never the note or the admin) and `ContentRemoved` (to the owner, can't be turned off; never the reporter). `Notification.ReportId`.
+- Rate limits (per user, per IP when anonymous; config `RateLimiting:<Name>`): `reports` 10/h, `messages` 30/min (send, edit), `direct-conversations` 20/h, `uploads` 30/h (message files, photo, banner, resource files, task attachments, showcase images), `invitations` 30/h (team, project, supervisor invitations, join requests, endorsement write/edit), `public-search` 60/min per IP for anonymous GETs (projects, teams, openings, profiles, portfolio, showcase, catalog). 429 has `Retry-After` and ProblemDetails. Integration tests raise every limit; `RateLimitTests` use their own low-limit hosts.
+- Migration `InitialCreate` regenerated (tables `Reports`, `UserBlocks`; columns `Projects.SuspendedAt`, `Teams.SuspendedAt`, `ProjectShowcases.RemovedByAdminAt`, `Notifications.ReportId`).
+- Known gaps: two admins closing the same report at once both succeed (no concurrency token, so the reporter can get two notifications); a public project owned by a private or suspended team still shows the team's name in `owner` (older gap); chat in a suspended project's channels still works; supervisor invitations aren't cancelled when a block is made (accepting them is refused); join-request cleanup and the apply check run in both directions (stricter than decision 5, consistent with a mutual block); no reports UI flow for appeals; rate limiters are in memory (one instance; scale-out needs a distributed limiter).
 
 ### Endorsements and Project Showcase (what was built, Phase 3.2)
 
@@ -227,6 +243,17 @@
 - Deleting a team soft-deletes it and hard-deletes its members and invitations. It is refused (409 `Team.HasProjects`) while the team owns live projects.
 - Not built: team avatar/banner (can reuse `IFileStorage`). Join requests are in the Openings module (2.1).
 
+## Decisions for Moderation and Trust (Phase 3.3, answered 2026-12-21)
+
+1. Workflow: PR #48 (Phase 3.2) was merged first; 3.3 is on `feat/phase-3.3-moderation-trust` from `main`, with its own PR.
+2. What can be reported: users, projects, teams, messages, endorsements and showcases. The reporter must be able to see the thing (a message in a conversation they are in, a public project or one they belong to, and so on).
+3. Reasons are fixed: `Spam`, `Harassment`, `Inappropriate`, `Impersonation`, `Scam`, `Other` (details up to 1000 characters, required with `Other`). Statuses: `Open` → `InReview` → `Resolved` or `Dismissed`. One open report per reporter per target.
+4. Blocking between users is mutual and full: neither can start a DM (an existing DM becomes read-only), no team or project invitations between them, no endorsements either way, they don't see each other in search, suggested members or public profiles/portfolios (404), and the blocked user can't send a join request to an opening the blocker manages. People who share a project stay members, and group chats work as before. Up to 500 blocks per user.
+5. When a block is made: pending invitations between them are cancelled, pending join requests from the blocked user on openings the blocker manages are rejected quietly, pending endorsements between them are deleted, and accepted endorsements between them are hidden from portfolios while the block lasts. Shared memberships aren't touched. The blocked user isn't notified.
+6. Admin actions on a report: `Resolve` with an action (`None`, `RemoveContent`, `BlockUser`) or `Dismiss`, plus an internal note. `RemoveContent`: a message is deleted, an endorsement is deleted, a showcase is unpublished, a project or team is suspended (hidden from search and public pages, members see it read-only, an admin can unsuspend). Every open report on the same target is closed together. The reporter gets a `ReportResolved` notification, and the content's owner gets `ContentRemoved`. Admins only (no Moderator role).
+7. Admin dashboard: `GET admin/stats` (users: total, confirmed, blocked, new in the last 7 and 30 days; projects by status; teams; open openings; open reports; pending skills; sign-ups per day for the last 30 days), user management (`GET admin/users` with search by name, username or email and filters blocked/confirmed/role, `GET admin/users/{id}` with email and the number of reports against them; block/unblock already exist; emails are shown to admins only), and the reports queue (`GET admin/reports` filtered by status, target type and reason, grouped by target with a report count, `GET admin/reports/{id}` with a snapshot of the content taken when it was reported). No separate suspensions list (unsuspend endpoints only).
+8. Rate limits: keep `authentication` (10/min per IP) and the global limit (120/min per user). Add, per user and all in config: reports 10/hour, sending messages 30/min, starting a new DM 20/hour, file uploads 30/hour, invitations, join requests and endorsements 30/hour, anonymous public search 60/min per IP. A 429 comes with `Retry-After` and ProblemDetails.
+
 ## Decisions for Endorsements and Showcase (Phase 3.2, answered 2026-12-21)
 
 1. Workflow: PR #47 (Phase 3.1) was merged first; 3.2 is on `feat/phase-3.2-endorsements-showcase` from `main`, with its own PR.
@@ -426,13 +453,13 @@ Team roles (from the roadmap): `Owner`, `Admin`, `Member`.
 
 1. ~~3.1 Public Portfolio (portfolio page by username, projects, contributions from the activity log, technologies)~~
 2. ~~3.2 Endorsements and Project Showcase~~
-3. 3.3 Moderation and Trust (reports, blocking between users, admin dashboard, rate limits)
+3. ~~3.3 Moderation and Trust (reports, blocking between users, admin dashboard, rate limits)~~
 4. 3.4 Production readiness (HTTPS and security headers, monitoring, email templates, terms, account export and deletion)
 5. 3.5 Deploy (CI/CD, staging, production)
 
 One branch and PR per sub-phase. Ask the owner each sub-phase's open questions before writing code.
 
-**Next:** 3.3 Moderation and Trust. Ask the owner its open questions first (what can be reported and by whom, report reasons and statuses, what blocking between users hides (DMs, invitations, search, endorsements), admin dashboard endpoints, which rate limits and how strict).
+**Next:** 3.4 Production readiness. Ask the owner its open questions first (security headers, HTTPS and HSTS, monitoring (OpenTelemetry, Seq or App Insights), final email templates and which emails, terms and privacy (versioning, accept endpoint), account export and deletion (what is deleted and what is anonymized), backups).
 
 
 ## Conventions in the new code

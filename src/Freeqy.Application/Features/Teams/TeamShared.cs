@@ -21,7 +21,8 @@ public sealed record TeamDetailsResponse(
     TeamVisibility Visibility,
     DateTime CreatedAt,
     TeamRole? MyRole,
-    IReadOnlyList<TeamMemberResponse> Members);
+    IReadOnlyList<TeamMemberResponse> Members,
+    bool IsSuspended = false);
 
 public sealed record TeamInvitationResponse(
     Guid Id,

@@ -6,6 +6,7 @@ namespace Freeqy.Domain.Showcases;
 public static class ShowcaseErrors
 {
     public static readonly Error NotFound = Error.NotFound("Showcase.NotFound", "Showcase not found.");
+    public static readonly Error RemovedByAdmin = Error.Conflict("Showcase.RemovedByAdmin", "An admin took this showcase down after a report. It can't be published until an admin restores it.");
     public static readonly Error NotAllowed = Error.Forbidden("Showcase.NotAllowed", "Only the project's Owner and Leads can edit its showcase.");
     public static readonly Error NotAMember = Error.Forbidden("Showcase.NotAMember", "Only the project's members and supervisors see the showcase before it is live.");
     public static readonly Error ImageNotFound = Error.NotFound("Showcase.ImageNotFound", "Image not found.");
@@ -55,6 +56,11 @@ public sealed class ProjectShowcase : Entity, IAuditable
     public bool IsPublished { get; private set; }
     public DateTime? PublishedAt { get; private set; }
 
+    /// <summary>
+    /// Set when an admin unpublished the showcase after a report. It can't be published again until an admin restores it.
+    /// </summary>
+    public DateTime? RemovedByAdminAt { get; private set; }
+
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
 
@@ -86,6 +92,9 @@ public sealed class ProjectShowcase : Entity, IAuditable
 
     public Result Publish(DateTime now)
     {
+        if (RemovedByAdminAt is not null)
+            return ShowcaseErrors.RemovedByAdmin;
+
         if (Summary is null)
             return ShowcaseErrors.SummaryRequired;
 
@@ -99,6 +108,16 @@ public sealed class ProjectShowcase : Entity, IAuditable
     }
 
     public void Unpublish() => IsPublished = false;
+
+    /// <summary>An admin takes it down after a report: unpublished, and the managers can't publish it again.</summary>
+    public void RemoveByAdmin(DateTime now)
+    {
+        IsPublished = false;
+        RemovedByAdminAt ??= now;
+    }
+
+    /// <summary>An admin lifts <see cref="RemoveByAdmin"/>. It stays unpublished until a manager publishes it.</summary>
+    public void Restore() => RemovedByAdminAt = null;
 
     public Result<ShowcaseImage> AddImage(string storageKey, string url, string? caption, Guid uploadedById, DateTime now)
     {
@@ -215,4 +234,8 @@ public static class ShowcaseRules
     /// <summary>The public page shows a showcase only when it is published and its project is Public and Completed.</summary>
     public static bool IsLive(bool isPublished, ProjectVisibility visibility, ProjectStatus status) =>
         isPublished && visibility == ProjectVisibility.Public && status == ProjectStatus.Completed;
+
+    /// <summary>Same, and a project suspended by an admin is never live.</summary>
+    public static bool IsLive(bool isPublished, Project project) =>
+        IsLive(isPublished, project.Visibility, project.Status) && !project.IsSuspended;
 }

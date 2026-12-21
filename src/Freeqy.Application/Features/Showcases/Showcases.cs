@@ -83,7 +83,7 @@ public sealed class GetShowcaseQueryHandler(IApplicationDbContext db) : IQueryHa
     {
         var project = await db.Projects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == query.ProjectId, cancellationToken);
         var showcase = await ShowcaseQueries.LoadAsync(db, query.ProjectId, track: false, cancellationToken);
-        if (project is null || showcase is null || !ShowcaseRules.IsLive(showcase.IsPublished, project.Visibility, project.Status))
+        if (project is null || showcase is null || !ShowcaseRules.IsLive(showcase.IsPublished, project))
             return ShowcaseErrors.NotFound;
 
         return await ShowcaseReader.BuildAsync(db, project, showcase, cancellationToken);
@@ -115,7 +115,7 @@ public sealed class GetShowcaseDraftQueryHandler(IApplicationDbContext db, ICurr
 
         var response = await ShowcaseReader.BuildAsync(db, project, showcase, cancellationToken);
         return new ShowcaseDraftResponse(
-            response, showcase.IsPublished, ShowcaseRules.IsLive(showcase.IsPublished, project.Visibility, project.Status), actor.CanManage);
+            response, showcase.IsPublished, ShowcaseRules.IsLive(showcase.IsPublished, project), actor.CanManage);
     }
 }
 
@@ -375,6 +375,10 @@ internal static class ShowcaseQueries
         if (!actor.CanManage)
             return project.IsVisibleTo(actor) ? ShowcaseErrors.NotAllowed : ProjectErrors.NotFound;
 
+        // A suspended project is read-only, its showcase included
+        if (project.IsSuspended)
+            return ProjectErrors.Suspended;
+
         var showcase = await LoadAsync(db, projectId, track: true, cancellationToken);
         if (showcase is not null)
             return showcase;
@@ -414,7 +418,7 @@ internal static class ShowcaseReader
         // A private team's name never shows
         var team = project.OwnerTeamId is { } teamId
             ? await db.Teams.AsNoTracking()
-                .Where(t => t.Id == teamId && t.Visibility == TeamVisibility.Public)
+                .Where(t => t.Id == teamId && t.Visibility == TeamVisibility.Public && t.SuspendedAt == null)
                 .Select(t => new PortfolioTeamResponse(t.Id, t.Name))
                 .FirstOrDefaultAsync(cancellationToken)
             : null;

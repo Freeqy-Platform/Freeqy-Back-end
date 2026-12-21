@@ -1,6 +1,7 @@
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
+using Freeqy.Application.Features.Moderation;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Users;
 using Microsoft.AspNetCore.Identity;
@@ -37,11 +38,11 @@ public sealed class GetMyProfileQueryHandler(IApplicationDbContext db, ICurrentU
 
 /// <summary>
 /// Someone's public profile, by id or by username (exactly one of them). Blocked and unconfirmed
-/// accounts are reported as not found.
+/// accounts are reported as not found, and so is a user the signed-in caller blocked or was blocked by.
 /// </summary>
 public sealed record GetPublicProfileQuery(Guid? UserId, string? UserName) : IQuery<PublicProfileResponse>;
 
-public sealed class GetPublicProfileQueryHandler(IApplicationDbContext db, UserManager<User> userManager)
+public sealed class GetPublicProfileQueryHandler(IApplicationDbContext db, UserManager<User> userManager, ICurrentUser currentUser)
     : IQueryHandler<GetPublicProfileQuery, PublicProfileResponse>
 {
     public async ValueTask<Result<PublicProfileResponse>> Handle(GetPublicProfileQuery query, CancellationToken cancellationToken)
@@ -60,6 +61,12 @@ public sealed class GetPublicProfileQueryHandler(IApplicationDbContext db, UserM
         else
         {
             return UserErrors.NotFound;
+        }
+
+        if (currentUser.Id is { } me)
+        {
+            var blocked = db.BlockedWith(me);
+            users = users.Where(u => !blocked.Contains(u.Id));
         }
 
         var user = await users.WithProfileSections().FirstOrDefaultAsync(cancellationToken);

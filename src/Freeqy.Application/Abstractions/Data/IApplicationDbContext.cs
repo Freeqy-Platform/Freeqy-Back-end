@@ -5,6 +5,7 @@ using Freeqy.Domain.Files;
 using Freeqy.Domain.Kanban;
 using Freeqy.Domain.Meetings;
 using Freeqy.Domain.Milestones;
+using Freeqy.Domain.Moderation;
 using Freeqy.Domain.Messaging;
 using Freeqy.Domain.Notifications;
 using Freeqy.Domain.Openings;
@@ -13,6 +14,7 @@ using Freeqy.Domain.Projects;
 using Freeqy.Domain.Showcases;
 using Freeqy.Domain.Teams;
 using Freeqy.Domain.Users;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Freeqy.Application.Abstractions.Data;
@@ -26,6 +28,10 @@ public interface IApplicationDbContext
     DbSet<User> Users { get; }
     DbSet<RefreshToken> RefreshTokens { get; }
     DbSet<UserSkill> UserSkills { get; }
+
+    /// <summary>Identity's role tables (declared by IdentityDbContext), for admin queries.</summary>
+    DbSet<IdentityRole<Guid>> Roles { get; }
+    DbSet<IdentityUserRole<Guid>> UserRoles { get; }
 
     DbSet<Track> Tracks { get; }
     DbSet<Skill> Skills { get; }
@@ -82,6 +88,9 @@ public interface IApplicationDbContext
     DbSet<ProjectShowcase> ProjectShowcases { get; }
     DbSet<ShowcaseImage> ShowcaseImages { get; }
     DbSet<ShowcaseLink> ShowcaseLinks { get; }
+
+    DbSet<Report> Reports { get; }
+    DbSet<UserBlock> UserBlocks { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

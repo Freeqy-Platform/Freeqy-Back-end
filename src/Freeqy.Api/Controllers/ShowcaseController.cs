@@ -5,6 +5,7 @@ using Freeqy.Domain.Showcases;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Freeqy.Api.Controllers;
 
@@ -22,6 +23,7 @@ public sealed class ShowcaseController(ISender sender) : ApiController
 
     /// <summary>The public page, with the members, their roles and contribution.</summary>
     [HttpGet]
+    [EnableRateLimiting(RateLimitPolicies.PublicSearch)]
     [AllowAnonymous]
     [ProducesResponseType<ShowcaseResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(Guid projectId, CancellationToken cancellationToken) =>
@@ -50,6 +52,7 @@ public sealed class ShowcaseController(ISender sender) : ApiController
 
     /// <summary>Adds an image (multipart: file, optional caption). JPEG, PNG or WebP up to 5 MB; up to 8.</summary>
     [HttpPost("images")]
+    [EnableRateLimiting(RateLimitPolicies.Uploads)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(ImageRequestLimit)]
     [ProducesResponseType<CreatedResponse>(StatusCodes.Status201Created)]

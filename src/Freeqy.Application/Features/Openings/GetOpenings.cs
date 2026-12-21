@@ -130,8 +130,8 @@ public sealed class BrowseOpeningsQueryHandler(
             .TakingRequests(now)
             .Where(o =>
                 (o.ProjectId != null && db.Projects.Any(p =>
-                    p.Id == o.ProjectId && p.Visibility == ProjectVisibility.Public && p.Status != ProjectStatus.Archived)) ||
-                (o.TeamId != null && db.Teams.Any(t => t.Id == o.TeamId && t.Visibility == TeamVisibility.Public)));
+                    p.Id == o.ProjectId && p.Visibility == ProjectVisibility.Public && p.SuspendedAt == null && p.Status != ProjectStatus.Archived)) ||
+                (o.TeamId != null && db.Teams.Any(t => t.Id == o.TeamId && t.Visibility == TeamVisibility.Public && t.SuspendedAt == null)));
 
         var skillIds = CollectIds(query.SkillId, query.SkillIds);
         if (skillIds.Count > 0)

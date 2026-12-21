@@ -120,7 +120,7 @@ internal abstract class MeetingInputValidator<T> : AbstractValidator<T> where T 
 }
 
 /// <summary>A loaded project or team with its meeting scope.</summary>
-internal sealed record MeetingHost(Guid? ProjectId, Guid? TeamId, MeetingScope Scope, bool IsPublic)
+internal sealed record MeetingHost(Guid? ProjectId, Guid? TeamId, MeetingScope Scope, bool IsPublic, Error? Suspended = null)
 {
     /// <summary>
     /// Members pass. Outsiders get 403 for public projects/teams and <paramref name="notFound"/> for private ones,
@@ -137,13 +137,16 @@ internal static class MeetingQueries
         var access = await db.LoadProjectAsync(projectId, userId, cancellationToken);
         return access is null
             ? null
-            : new MeetingHost(projectId, null, MeetingScope.ForProject(access.Project, access.Team), access.Project.Visibility == ProjectVisibility.Public);
+            : new MeetingHost(projectId, null, MeetingScope.ForProject(access.Project, access.Team), access.Project.IsPublic,
+                access.Project.IsSuspended ? ProjectErrors.Suspended : null);
     }
 
     public static async Task<MeetingHost?> LoadTeamHostAsync(this IApplicationDbContext db, Guid teamId, CancellationToken cancellationToken)
     {
         var team = await db.LoadTeamAsync(teamId, cancellationToken);
-        return team is null ? null : new MeetingHost(null, teamId, MeetingScope.ForTeam(team), team.Visibility == TeamVisibility.Public);
+        return team is null
+            ? null
+            : new MeetingHost(null, teamId, MeetingScope.ForTeam(team), team.IsPublic, team.IsSuspended ? TeamErrors.Suspended : null);
     }
 
     /// <summary>The meeting's live project or team; null when it was deleted.</summary>

@@ -6,6 +6,7 @@ using Freeqy.Domain.Users;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Freeqy.Api.Controllers;
 
@@ -18,6 +19,7 @@ public sealed class CatalogController(ISender sender) : ApiController
 {
     /// <summary>Lists one catalog. Admins can pass includeInactive and skillStatus (e.g. Pending to review suggestions).</summary>
     [HttpGet("{kind}")]
+    [EnableRateLimiting(RateLimitPolicies.PublicSearch)]
     [AllowAnonymous]
     [ProducesResponseType<PagedResponse<CatalogItemResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List(

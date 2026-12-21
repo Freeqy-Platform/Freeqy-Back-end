@@ -56,15 +56,15 @@ public sealed class ChatHub(ISender sender, ChatConnections connections) : Hub<I
 
     public async Task Typing(Guid conversationId)
     {
-        await EnsureParticipantAsync(conversationId);
+        await EnsureParticipantAsync(conversationId, toWrite: true);
         await Clients.OthersInGroup(GroupName(conversationId)).UserTyping(conversationId, UserId);
     }
 
     private Guid UserId => Guid.Parse(Context.UserIdentifier!);
 
-    private async Task EnsureParticipantAsync(Guid conversationId)
+    private async Task EnsureParticipantAsync(Guid conversationId, bool toWrite = false)
     {
-        var allowed = await sender.Send(new CanJoinConversationQuery(conversationId, UserId), Context.ConnectionAborted);
+        var allowed = await sender.Send(new CanJoinConversationQuery(conversationId, UserId, toWrite), Context.ConnectionAborted);
         if (!allowed.IsSuccess || !allowed.Value)
             throw new HubException("Conversation not found.");
     }

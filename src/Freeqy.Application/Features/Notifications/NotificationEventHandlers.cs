@@ -4,6 +4,7 @@ using Freeqy.Domain.Endorsements;
 using Freeqy.Domain.Kanban;
 using Freeqy.Domain.Meetings;
 using Freeqy.Domain.Messaging;
+using Freeqy.Domain.Moderation;
 using Freeqy.Domain.Notifications;
 using Freeqy.Domain.Openings;
 using Freeqy.Domain.Projects;
@@ -49,7 +50,9 @@ public sealed class NotificationEventsHandler(
     INotificationHandler<TaskCommentEdited>,
     INotificationHandler<TaskDueSoon>,
     INotificationHandler<EndorsementSubmitted>,
-    INotificationHandler<EndorsementAccepted>
+    INotificationHandler<EndorsementAccepted>,
+    INotificationHandler<ReportClosed>,
+    INotificationHandler<ReportedContentRemoved>
 {
     // ---------- Teams ----------
 
@@ -469,6 +472,51 @@ public sealed class NotificationEventsHandler(
             NotificationType.EndorsementAccepted, "Endorsement accepted", $"{endorsed} accepted your endorsement on {project}.",
             ActorId: e.EndorsedUserId, ProjectId: e.ProjectId, EndorsementId: e.EndorsementId), ct);
     }, cancellationToken);
+
+    // ---------- Moderation ----------
+
+    /// <summary>The reporter hears the outcome, never the admin's note or who the admin was.</summary>
+    public ValueTask Handle(ReportClosed e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        var what = WhatWasReported(e.TargetType);
+        var body = e.Status == ReportStatus.Dismissed
+            ? $"We reviewed your report about {what} and found no rule was broken."
+            : e.Action is ReportAction.RemoveContent or ReportAction.BlockUser
+                ? $"We reviewed your report about {what} and took action. Thanks for helping keep Freeqy safe."
+                : $"We reviewed your report about {what}. Thanks for helping keep Freeqy safe.";
+        await dispatcher.SendAsync([e.ReporterId], new NotificationContent(
+            NotificationType.ReportResolved, "Report reviewed", body, ReportId: e.ReportId), ct);
+    }, cancellationToken);
+
+    /// <summary>The owner hears what was removed and why. Never who reported it.</summary>
+    public ValueTask Handle(ReportedContentRemoved e, CancellationToken cancellationToken) => Run(e, async ct =>
+    {
+        var (title, body, projectId, teamId) = e.TargetType switch
+        {
+            ReportTargetType.Message => ("Message removed", "An admin removed one of your messages", (Guid?)null, (Guid?)null),
+            ReportTargetType.Endorsement => ("Endorsement removed", "An admin removed one of your endorsements", null, null),
+            ReportTargetType.Showcase => ("Showcase unpublished",
+                $"An admin unpublished the showcase of {await NameOfProject(e.TargetId, ct)}", e.TargetId, null),
+            ReportTargetType.Project => ("Project suspended",
+                $"An admin suspended the project {await NameOfProject(e.TargetId, ct)}. It is hidden and read-only", e.TargetId, null),
+            ReportTargetType.Team => ("Team suspended",
+                $"An admin suspended the team {await NameOfTeam(e.TargetId, ct)}. It is hidden and read-only", null, e.TargetId),
+            _ => ("Content removed", "An admin removed some of your content", null, null)
+        };
+        await dispatcher.SendAsync([e.OwnerId], new NotificationContent(
+            NotificationType.ContentRemoved, title, $"{body} (reason: {e.Reason}).",
+            ProjectId: projectId, TeamId: teamId, ReportId: e.ReportId), ct);
+    }, cancellationToken);
+
+    private static string WhatWasReported(ReportTargetType type) => type switch
+    {
+        ReportTargetType.User => "a user",
+        ReportTargetType.Project => "a project",
+        ReportTargetType.Team => "a team",
+        ReportTargetType.Message => "a message",
+        ReportTargetType.Endorsement => "an endorsement",
+        _ => "a showcase"
+    };
 
     // ---------- Helpers ----------
 

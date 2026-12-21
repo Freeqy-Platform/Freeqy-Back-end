@@ -47,7 +47,8 @@ public sealed record ProjectDetailsResponse(
     IReadOnlyList<ProjectMemberResponse> Members,
     ProjectType Type,
     bool IsSupervisor,
-    IReadOnlyList<ProjectSupervisorResponse> Supervisors);
+    IReadOnlyList<ProjectSupervisorResponse> Supervisors,
+    bool IsSuspended = false);
 
 /// <summary>A project's supervisor. No email or phone, like every public profile.</summary>
 public sealed record ProjectSupervisorResponse(Guid UserId, string UserName, string FirstName, string LastName, string? PhotoUrl, DateTime JoinedAt);
@@ -136,7 +137,7 @@ internal static class ProjectQueries
     /// <summary>Projects the user can see: public ones, plus private ones they are in or manage through the team.</summary>
     public static IQueryable<Project> VisibleTo(this IQueryable<Project> projects, IApplicationDbContext db, Guid? userId) =>
         projects.Where(p =>
-            p.Visibility == ProjectVisibility.Public ||
+            p.Visibility == ProjectVisibility.Public && p.SuspendedAt == null ||
             userId != null && (
                 p.Members.Any(m => m.UserId == userId) ||
                 p.Supervisors.Any(s => s.UserId == userId) ||

@@ -92,8 +92,8 @@ public sealed class BoardScope
 
         return new BoardScope(
             project.Id,
-            project.Visibility == ProjectVisibility.Public,
-            project.Status is ProjectStatus.Archived or ProjectStatus.Completed,
+            project.IsPublic,
+            project.IsSuspended || project.Status is ProjectStatus.Archived or ProjectStatus.Completed,
             actors.Select(a => a.UserId),
             actors.Where(a => a.CanManage).Select(a => a.UserId),
             project.Supervisors.Select(s => s.UserId));

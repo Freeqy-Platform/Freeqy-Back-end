@@ -16,6 +16,7 @@ public static class ProjectErrors
     public static readonly Error CannotChangeOwnerRole = Error.Validation("Project.CannotChangeOwnerRole", "The owner's role can't be changed.");
     public static readonly Error InvalidRole = Error.Validation("Project.InvalidRole", "Members can only be made Lead or Member.");
     public static readonly Error ProjectFull = Error.Conflict("Project.Full", $"A project can have at most {Project.MaxMembers} members.");
+    public static readonly Error Suspended = Error.Conflict("Project.Suspended", "The project was suspended by an admin and is read-only.");
     public static readonly Error Archived = Error.Conflict("Project.Archived", "The project is archived. Change its status to add members.");
     public static readonly Error TooManyOwnedProjects = Error.Conflict("Project.TooManyOwnedProjects", $"An owner can have at most {Project.MaxOwnedProjects} projects.");
     public static readonly Error AlreadyTeamOwned = Error.Conflict("Project.AlreadyTeamOwned", "The project already belongs to a team.");

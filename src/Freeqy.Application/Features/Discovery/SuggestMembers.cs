@@ -2,6 +2,7 @@ using FluentValidation;
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
+using Freeqy.Application.Features.Moderation;
 using Freeqy.Application.Features.Openings;
 using Freeqy.Domain.Catalog;
 using Freeqy.Domain.Common;
@@ -15,7 +16,7 @@ namespace Freeqy.Application.Features.Discovery;
 /// Candidate users whose approved skills match the required skills of an opening, or of all taking-requests openings
 /// of a project or team. Managers only (private hosts return 404 to outsiders; non-managers get 403).
 /// Excludes existing members, users with a pending join request or pending invitation on the host, blocked/unconfirmed
-/// accounts, and users marked <see cref="UserAvailability.NotLookingForProjects"/>.
+/// accounts, users the caller blocked or was blocked by, and users marked <see cref="UserAvailability.NotLookingForProjects"/>.
 /// </summary>
 public sealed record SuggestMembersQuery(
     Guid? OpeningId = null,
@@ -145,8 +146,10 @@ public sealed class SuggestMembersQueryHandler(
             (query.SameFaculty && hostCampus.Faculties.Count == 0))
             return new PagedResponse<SuggestedMemberResponse>([], query.Page, query.PageSize, 0);
 
+        var blockedWithCaller = db.BlockedWith(userId);
         var candidatesQuery = db.Users
             .Where(u =>
+                !blockedWithCaller.Contains(u.Id) &&
                 u.EmailConfirmed &&
                 u.BlockedAt == null &&
                 u.Availability != UserAvailability.NotLookingForProjects &&
