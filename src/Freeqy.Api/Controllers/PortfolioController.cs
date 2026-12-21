@@ -3,6 +3,7 @@ using Freeqy.Application.Features.Portfolios;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Freeqy.Api.Controllers;
 
@@ -17,6 +18,7 @@ public sealed class PortfolioController(ISender sender) : ApiController
 {
     /// <summary>Anyone's portfolio by username (no sign-in needed). Hidden projects are left out.</summary>
     [HttpGet("portfolio/{userName}")]
+    [EnableRateLimiting(RateLimitPolicies.PublicSearch)]
     [AllowAnonymous]
     [ProducesResponseType<PortfolioResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(string userName, CancellationToken cancellationToken) =>

@@ -30,7 +30,7 @@ public sealed class GetProjectQueryHandler(IApplicationDbContext db, ICurrentUse
 
         var extra = await db.Projects
             .Where(p => p.Id == query.ProjectId)
-            .Select(p => new { p.StartDate, p.EndDate, p.CreatedAt })
+            .Select(p => new { p.StartDate, p.EndDate, p.CreatedAt, p.SuspendedAt })
             .FirstAsync(cancellationToken);
 
         var technologies = await db.ProjectTechnologies
@@ -46,7 +46,7 @@ public sealed class GetProjectQueryHandler(IApplicationDbContext db, ICurrentUse
         return new ProjectDetailsResponse(
             summary.Id, summary.Name, summary.Description, summary.Visibility, summary.Status, summary.Owner, summary.Category,
             technologies, extra.StartDate, extra.EndDate, extra.CreatedAt, summary.MyRole, members,
-            summary.Type, summary.IsSupervisor, supervisors);
+            summary.Type, summary.IsSupervisor, supervisors, extra.SuspendedAt != null);
     }
 }
 

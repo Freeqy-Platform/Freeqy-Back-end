@@ -80,17 +80,23 @@ public enum NotificationType
     EndorsementReceived = 31,
 
     /// <summary>To the writer when the endorsed member accepts the endorsement.</summary>
-    EndorsementAccepted = 32
+    EndorsementAccepted = 32,
+
+    /// <summary>To the reporter when an admin resolves or dismisses their report.</summary>
+    ReportResolved = 33,
+
+    /// <summary>To the owner of content an admin removed after a report (message, endorsement, showcase, project, team).</summary>
+    ContentRemoved = 34
 }
 
 public static class NotificationTypes
 {
     public static readonly IReadOnlyList<NotificationType> All = Enum.GetValues<NotificationType>();
 
-    /// <summary>Invitations wait for an answer, so they can't be turned off.</summary>
+    /// <summary>Invitations wait for an answer, and admin removals must reach the owner, so they can't be turned off.</summary>
     public static bool CanBeDisabled(NotificationType type) =>
         type is not (NotificationType.TeamInvitationReceived or NotificationType.ProjectInvitationReceived
-            or NotificationType.SupervisorInvitationReceived);
+            or NotificationType.SupervisorInvitationReceived or NotificationType.ContentRemoved);
 }
 
 /// <summary>
@@ -119,6 +125,7 @@ public sealed class Notification : Entity
     public Guid? TaskId { get; private set; }
     public Guid? MilestoneId { get; private set; }
     public Guid? EndorsementId { get; private set; }
+    public Guid? ReportId { get; private set; }
 
     public string Title { get; private set; } = string.Empty;
     public string Body { get; private set; } = string.Empty;
@@ -151,6 +158,7 @@ public sealed class Notification : Entity
             TaskId = content.TaskId,
             MilestoneId = content.MilestoneId,
             EndorsementId = content.EndorsementId,
+            ReportId = content.ReportId,
             Title = Truncate(content.Title, TitleMaxLength),
             Body = Truncate(content.Body, BodyMaxLength),
             Count = 1,
@@ -203,7 +211,8 @@ public sealed record NotificationContent(
     Guid? JoinRequestId = null,
     Guid? TaskId = null,
     Guid? MilestoneId = null,
-    Guid? EndorsementId = null);
+    Guid? EndorsementId = null,
+    Guid? ReportId = null);
 
 /// <summary>A type the user turned off. No row means the type is on.</summary>
 public sealed class NotificationPreference : Entity

@@ -66,6 +66,17 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
     public string? Description { get; private set; }
     public TeamVisibility Visibility { get; private set; }
 
+    /// <summary>
+    /// Set by an admin (moderation). A suspended team is hidden from non-members (like a private one) and read-only for
+    /// its members: no edits, invitations or new members.
+    /// </summary>
+    public DateTime? SuspendedAt { get; private set; }
+
+    public bool IsSuspended => SuspendedAt is not null;
+
+    /// <summary>Public and not suspended: what outsiders may see.</summary>
+    public bool IsPublic => Visibility == TeamVisibility.Public && SuspendedAt is null;
+
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
     public DateTime? DeletedAt { get; set; }
@@ -95,12 +106,32 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
     public bool CanManage(Guid userId) => MemberOf(userId)?.Role is TeamRole.Owner or TeamRole.Admin;
 
     public bool IsVisibleTo(Guid? userId) =>
-        Visibility == TeamVisibility.Public || userId is { } id && IsMember(id);
+        IsPublic || userId is { } id && IsMember(id);
+
+    /// <summary>Admin only (the caller checks the role). Suspending twice changes nothing.</summary>
+    public void Suspend(DateTime now)
+    {
+        if (IsSuspended)
+            return;
+
+        SuspendedAt = now;
+    }
+
+    public void Unsuspend()
+    {
+        if (!IsSuspended)
+            return;
+
+        SuspendedAt = null;
+    }
 
     public Result Update(Guid actorId, string name, string? description, TeamVisibility visibility)
     {
         if (!CanManage(actorId))
             return TeamErrors.NotAllowed;
+
+        if (IsSuspended)
+            return TeamErrors.Suspended;
 
         SetDetails(name, description, visibility);
         return Result.Success();
@@ -118,6 +149,9 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
         // Only the owner hands out admin rights
         if (role == TeamRole.Admin && actor.Role != TeamRole.Owner)
             return TeamErrors.NotAllowed;
+
+        if (IsSuspended)
+            return TeamErrors.Suspended;
 
         if (IsMember(inviteeId))
             return TeamErrors.AlreadyMember;
@@ -145,6 +179,9 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
         if (!invitation.IsPending(now))
             return TeamErrors.InvitationNotPending;
 
+        if (IsSuspended)
+            return TeamErrors.Suspended;
+
         if (IsMember(userId))
             return TeamErrors.AlreadyMember;
 
@@ -160,7 +197,8 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
 
     /// <summary>Why <paramref name="userId"/> can't join right now (already a member, full), or null. The per-user limit is the caller's.</summary>
     public Error? JoinBlocker(Guid userId) =>
-        IsMember(userId) ? TeamErrors.AlreadyMember
+        IsSuspended ? TeamErrors.Suspended
+        : IsMember(userId) ? TeamErrors.AlreadyMember
         : _members.Count >= MaxMembers ? TeamErrors.TeamFull
         : null;
 
@@ -209,6 +247,23 @@ public sealed class Team : Entity, IAuditable, ISoftDeletable
 
         invitation.Respond(InvitationStatus.Cancelled, now);
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Cancels, without events or notifications, the pending invitations where one of the two users invited the other
+    /// (used when one blocks the other). Returns how many were cancelled.
+    /// </summary>
+    public int CancelInvitationsBetween(Guid userA, Guid userB, DateTime now)
+    {
+        var cancelled = 0;
+        foreach (var invitation in _invitations.Where(i => i.IsPending(now) &&
+                     (i.InvitedById == userA && i.InviteeId == userB || i.InvitedById == userB && i.InviteeId == userA)))
+        {
+            invitation.Respond(InvitationStatus.Cancelled, now);
+            cancelled++;
+        }
+
+        return cancelled;
     }
 
     /// <summary>Owner only. Promotes a Member to Admin or demotes an Admin.</summary>

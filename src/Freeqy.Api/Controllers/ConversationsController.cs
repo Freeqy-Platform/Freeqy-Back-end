@@ -7,6 +7,7 @@ using Freeqy.Domain.Messaging;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Freeqy.Api.Controllers;
 
@@ -31,6 +32,7 @@ public sealed class ConversationsController(ISender sender) : ApiController
 
     /// <summary>Opens (or returns) the caller's DM with a user. Returns the conversation id.</summary>
     [HttpPost("direct")]
+    [EnableRateLimiting(RateLimitPolicies.DirectConversations)]
     [ProducesResponseType<CreatedResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> StartDirect(DirectRequest request, CancellationToken cancellationToken) =>
         Match(await sender.Send(new StartDirectConversationCommand(request.UserId), cancellationToken), id => Ok(new CreatedResponse(id)));
@@ -50,6 +52,7 @@ public sealed class ConversationsController(ISender sender) : ApiController
         Match(await sender.Send(new ListMessagesQuery(conversationId, before, limit ?? ListMessagesQuery.DefaultLimit), cancellationToken), Ok);
 
     [HttpPost("{conversationId:guid}/messages")]
+    [EnableRateLimiting(RateLimitPolicies.Messages)]
     [ProducesResponseType<MessageResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Send(Guid conversationId, MessageRequest request, CancellationToken cancellationToken) =>
         Match(await sender.Send(new SendMessageCommand(conversationId, request.Content), cancellationToken),
@@ -60,6 +63,7 @@ public sealed class ConversationsController(ISender sender) : ApiController
     /// a project's channels count toward the project's 250 MB, others toward the sender's 250 MB.
     /// </summary>
     [HttpPost("{conversationId:guid}/messages/files")]
+    [EnableRateLimiting(RateLimitPolicies.Uploads)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(Message.MaxAttachments * FileLimits.MaxFileBytes + 256 * 1024)]
     [ProducesResponseType<MessageResponse>(StatusCodes.Status201Created)]
@@ -88,6 +92,7 @@ public sealed class ConversationsController(ISender sender) : ApiController
 
     /// <summary>Author only, within 15 minutes.</summary>
     [HttpPut("{conversationId:guid}/messages/{messageId:guid}")]
+    [EnableRateLimiting(RateLimitPolicies.Messages)]
     [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Edit(Guid conversationId, Guid messageId, MessageRequest request, CancellationToken cancellationToken) =>
         Match(await sender.Send(new EditMessageCommand(conversationId, messageId, request.Content), cancellationToken), Ok);

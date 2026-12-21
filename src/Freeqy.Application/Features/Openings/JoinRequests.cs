@@ -2,8 +2,10 @@ using FluentValidation;
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
+using Freeqy.Application.Features.Moderation;
 using Freeqy.Application.Features.Teams;
 using Freeqy.Domain.Common;
+using Freeqy.Domain.Moderation;
 using Freeqy.Domain.Openings;
 using Freeqy.Domain.Teams;
 
@@ -13,7 +15,8 @@ namespace Freeqy.Application.Features.Openings;
 
 /// <summary>
 /// The caller asks to fill an opening of a project or team they can see and aren't in. The member limits are
-/// checked now and again on acceptance. Returns the request id.
+/// checked now and again on acceptance. 403 when the caller and any manager of the host are blocked either way.
+/// Returns the request id.
 /// </summary>
 public sealed record ApplyToOpeningCommand(Guid OpeningId, string? Message) : ICommand<Guid>;
 
@@ -33,6 +36,10 @@ public sealed class ApplyToOpeningCommandHandler(IApplicationDbContext db, ICurr
 
         if (host.Guard(userId, OpeningErrors.NotFound) is { } denied)
             return denied;
+
+        // Blocked either way with any manager of the host: they'd be the ones answering
+        if ((await db.BlockedAmongAsync(userId, host.Scope.Managers.ToList(), cancellationToken)).Count > 0)
+            return UserBlockErrors.Blocked;
 
         var applied = opening.Apply(host.Scope, userId, command.Message, timeProvider.GetUtcNow().UtcDateTime);
         if (applied.IsFailure)
@@ -93,11 +100,17 @@ public sealed class AcceptJoinRequestCommandHandler(IApplicationDbContext db, IC
         if (host.Guard(userId, OpeningErrors.RequestNotFound) is { } denied)
             return denied;
 
+        // Checked before accepting, so nothing changes on the tracked opening when it is refused
+        if (opening.Requests.FirstOrDefault(r => r.Id == command.RequestId) is { } request &&
+            await db.IsBlockedBetweenAsync(userId, request.ApplicantId, cancellationToken))
+            return UserBlockErrors.Blocked;
+
         var accepted = opening.Accept(host.Scope, userId, command.RequestId, now);
         if (accepted.IsFailure)
             return accepted.Error;
 
         var applicantId = accepted.Value.ApplicantId;
+
         Result joined;
         if (host.Team is { } team)
         {

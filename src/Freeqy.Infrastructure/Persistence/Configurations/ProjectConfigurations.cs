@@ -22,6 +22,9 @@ internal sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
         builder.Property(p => p.NormalizedName).HasMaxLength(Project.NameMaxLength).IsRequired();
         builder.Property(p => p.Description).HasMaxLength(Project.DescriptionMaxLength);
         builder.Property(p => p.Visibility).HasConversion<string>().HasMaxLength(16);
+        builder.Ignore(p => p.IsSuspended);
+        builder.Ignore(p => p.IsPublic);
+        builder.HasIndex(p => p.SuspendedAt).HasFilter("[SuspendedAt] IS NOT NULL");
         builder.Property(p => p.Status).HasConversion<string>().HasMaxLength(16);
         builder.Property(p => p.OwnerType).HasConversion<string>().HasMaxLength(16);
         builder.Property(p => p.Type).HasConversion<string>().HasMaxLength(16);

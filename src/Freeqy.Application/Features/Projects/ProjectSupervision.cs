@@ -3,8 +3,10 @@ using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Email;
 using Freeqy.Application.Abstractions.Messaging;
+using Freeqy.Application.Features.Moderation;
 using Freeqy.Application.Features.Notifications;
 using Freeqy.Domain.Common;
+using Freeqy.Domain.Moderation;
 using Freeqy.Domain.Notifications;
 using Freeqy.Domain.Projects;
 using Microsoft.EntityFrameworkCore;
@@ -57,6 +59,8 @@ public sealed class InviteSupervisorCommandHandler(IApplicationDbContext db, ICu
                 return ProjectErrors.AlreadyMember;
             if (actor.IsSupervisor)
                 return ProjectErrors.AlreadySupervisor;
+            if (await db.IsBlockedBetweenAsync(userId, existingId, cancellationToken))
+                return UserBlockErrors.Blocked;
         }
 
         await db.LoadPendingSupervisorInvitationsAsync(command.ProjectId, now, cancellationToken);
@@ -165,8 +169,22 @@ public sealed class AcceptSupervisorInvitationCommandHandler(IApplicationDbConte
     : ICommandHandler<AcceptSupervisorInvitationCommand>
 {
     public ValueTask<Result> Handle(AcceptSupervisorInvitationCommand command, CancellationToken cancellationToken) =>
-        db.AnswerSupervisorInvitationAsync(command.InvitationId, currentUser.Id!.Value, timeProvider.GetUtcNow().UtcDateTime,
+        AcceptAsync(command, cancellationToken);
+
+    // Someone who blocked the inviter (or was blocked by them) can't join through their invitation
+    private async ValueTask<Result> AcceptAsync(AcceptSupervisorInvitationCommand command, CancellationToken cancellationToken)
+    {
+        var userId = currentUser.Id!.Value;
+        var inviterId = await db.SupervisorInvitations
+            .Where(i => i.Id == command.InvitationId)
+            .Select(i => (Guid?)i.InvitedById)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (inviterId is { } inviter && await db.IsBlockedBetweenAsync(userId, inviter, cancellationToken))
+            return UserBlockErrors.Blocked;
+
+        return await db.AnswerSupervisorInvitationAsync(command.InvitationId, userId, timeProvider.GetUtcNow().UtcDateTime,
             (access, email, now) => access.Project.AcceptSupervisorInvitation(command.InvitationId, access.Actor, email, now), cancellationToken);
+    }
 }
 
 public sealed record DeclineSupervisorInvitationCommand(Guid InvitationId) : ICommand;

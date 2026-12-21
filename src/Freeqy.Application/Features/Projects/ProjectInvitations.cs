@@ -2,7 +2,9 @@ using FluentValidation;
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
+using Freeqy.Application.Features.Moderation;
 using Freeqy.Domain.Common;
+using Freeqy.Domain.Moderation;
 using Freeqy.Domain.Projects;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,7 +14,7 @@ namespace Freeqy.Application.Features.Projects;
 
 /// <summary>
 /// Owner or Lead invites a registered user. Only the Owner can invite someone as Lead.
-/// Invitations expire after 14 days; archived projects take none.
+/// Invitations expire after 14 days; archived projects take none. Users blocked either way with the inviter can't be invited (403).
 /// </summary>
 public sealed record InviteToProjectCommand(Guid ProjectId, Guid UserId, ProjectRole Role = ProjectRole.Member) : ICommand<Guid>;
 
@@ -42,6 +44,9 @@ public sealed class InviteToProjectCommandHandler(IApplicationDbContext db, ICur
             u => u.Id == command.UserId && u.EmailConfirmed && u.BlockedAt == null, cancellationToken);
         if (!inviteeExists)
             return ProjectErrors.InviteeNotFound;
+
+        if (await db.IsBlockedBetweenAsync(access.Actor.UserId, command.UserId, cancellationToken))
+            return UserBlockErrors.Blocked;
 
         var invitation = access.Project.Invite(access.Actor, command.UserId, command.Role, timeProvider.GetUtcNow().UtcDateTime);
         if (invitation.IsFailure)
@@ -134,6 +139,10 @@ public sealed class AcceptProjectInvitationCommandHandler(IApplicationDbContext 
         var access = await LoadForInviteeAsync(db, command.InvitationId, userId, cancellationToken);
         if (access is null)
             return ProjectErrors.InvitationNotFound;
+
+        var inviterId = access.Project.Invitations.FirstOrDefault(i => i.Id == command.InvitationId)?.InvitedById;
+        if (inviterId is { } inviter && await db.IsBlockedBetweenAsync(userId, inviter, cancellationToken))
+            return UserBlockErrors.Blocked;
 
         var accepted = access.Project.Accept(command.InvitationId, userId, timeProvider.GetUtcNow().UtcDateTime);
         if (accepted.IsFailure)

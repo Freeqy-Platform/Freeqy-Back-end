@@ -6,6 +6,7 @@ using Freeqy.Domain.Files;
 using Freeqy.Domain.Kanban;
 using Freeqy.Domain.Meetings;
 using Freeqy.Domain.Milestones;
+using Freeqy.Domain.Moderation;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Messaging;
 using Freeqy.Domain.Notifications;
@@ -81,6 +82,9 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<ProjectShowcase> ProjectShowcases => Set<ProjectShowcase>();
     public DbSet<ShowcaseImage> ShowcaseImages => Set<ShowcaseImage>();
     public DbSet<ShowcaseLink> ShowcaseLinks => Set<ShowcaseLink>();
+
+    public DbSet<Report> Reports => Set<Report>();
+    public DbSet<UserBlock> UserBlocks => Set<UserBlock>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

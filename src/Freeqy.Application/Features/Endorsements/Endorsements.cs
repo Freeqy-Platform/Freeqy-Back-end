@@ -2,11 +2,13 @@ using FluentValidation;
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
+using Freeqy.Application.Features.Moderation;
 using Freeqy.Application.Features.Projects;
 using Freeqy.Domain.Activities;
 using Freeqy.Domain.Catalog;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Endorsements;
+using Freeqy.Domain.Moderation;
 using Freeqy.Domain.Portfolios;
 using Freeqy.Domain.Projects;
 using Microsoft.EntityFrameworkCore;
@@ -78,6 +80,12 @@ public sealed class WriteEndorsementCommandHandler(IApplicationDbContext db, ICu
         if (canWrite.IsFailure)
             return canWrite.Error;
 
+        if (project.IsSuspended)
+            return ProjectErrors.Suspended;
+
+        if (await db.IsBlockedBetweenAsync(userId, command.EndorsedUserId, cancellationToken))
+            return UserBlockErrors.Blocked;
+
         if (await db.Endorsements.AnyAsync(e => e.ProjectId == command.ProjectId && e.AuthorId == userId &&
                                                 e.EndorsedUserId == command.EndorsedUserId, cancellationToken))
             return EndorsementErrors.AlreadyExists;
@@ -117,6 +125,10 @@ public sealed class EditEndorsementCommandHandler(IApplicationDbContext db, ICur
             return EndorsementErrors.NotFound;
         if (endorsement.AuthorId != userId)
             return EndorsementErrors.NotAuthor;
+
+        // An edit goes back to the endorsed user for an answer, so it is a new contact
+        if (await db.IsBlockedBetweenAsync(endorsement.AuthorId, endorsement.EndorsedUserId, cancellationToken))
+            return UserBlockErrors.Blocked;
 
         // Skills it already has are kept even if an admin deactivated them since
         var skillIds = (command.SkillIds ?? []).Distinct().ToList();
@@ -170,6 +182,11 @@ public sealed class AnswerEndorsementCommandHandler(IApplicationDbContext db, IC
         var endorsement = await EndorsementQueries.LoadForAsync(db, command.EndorsementId, userId, cancellationToken);
         if (endorsement is null)
             return EndorsementErrors.NotFound;
+
+        // Accepting notifies the writer; declining is still allowed
+        if (command.Accept && endorsement.EndorsedUserId == userId &&
+            await db.IsBlockedBetweenAsync(endorsement.AuthorId, endorsement.EndorsedUserId, cancellationToken))
+            return UserBlockErrors.Blocked;
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var answer = command.Accept ? endorsement.Accept(userId, now) : endorsement.Decline(userId, now);
@@ -295,15 +312,18 @@ internal static class EndorsementQueries
 
     /// <summary>
     /// What a public portfolio shows: accepted, not hidden, on a live Public Active/Completed project the endorsed user
-    /// didn't hide from their portfolio, by a writer who isn't blocked. Private portfolios are the caller's concern.
+    /// didn't hide from their portfolio, by a writer who isn't blocked, and the writer and endorsed user haven't blocked
+    /// each other (hidden while the block lasts). Private portfolios are the caller's concern.
     /// </summary>
     public static IQueryable<Endorsement> PubliclyShown(IApplicationDbContext db)
     {
         var statuses = PortfolioRules.ShownStatuses.ToList();
         return db.Endorsements.Where(e =>
             e.Status == EndorsementStatus.Accepted && !e.IsHidden &&
-            db.Projects.Any(p => p.Id == e.ProjectId && p.Visibility == ProjectVisibility.Public && statuses.Contains(p.Status)) &&
+            db.Projects.Any(p => p.Id == e.ProjectId && p.Visibility == ProjectVisibility.Public && p.SuspendedAt == null && statuses.Contains(p.Status)) &&
             db.Users.Any(u => u.Id == e.AuthorId && u.BlockedAt == null) &&
+            !db.UserBlocks.Any(b => (b.BlockerId == e.AuthorId && b.BlockedId == e.EndorsedUserId) ||
+                                    (b.BlockerId == e.EndorsedUserId && b.BlockedId == e.AuthorId)) &&
             !db.PortfolioHiddenProjects.Any(h => h.UserId == e.EndorsedUserId && h.ProjectId == e.ProjectId));
     }
 

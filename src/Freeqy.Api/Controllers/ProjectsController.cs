@@ -5,6 +5,7 @@ using Freeqy.Domain.Projects;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Freeqy.Api.Controllers;
 
@@ -18,12 +19,14 @@ public sealed class ProjectsController(ISender sender) : ApiController
 {
     /// <summary>Projects the caller can see, or with mine=true the ones they are in or manage through a team.</summary>
     [HttpGet]
+    [EnableRateLimiting(RateLimitPolicies.PublicSearch)]
     [AllowAnonymous]
     [ProducesResponseType<PagedResponse<ProjectSummaryResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List([FromQuery] ListProjectsQuery query, CancellationToken cancellationToken) =>
         Match(await sender.Send(query, cancellationToken), Ok);
 
     [HttpGet("{projectId:guid}")]
+    [EnableRateLimiting(RateLimitPolicies.PublicSearch)]
     [AllowAnonymous]
     [ProducesResponseType<ProjectDetailsResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(Guid projectId, CancellationToken cancellationToken) =>
@@ -77,6 +80,7 @@ public sealed class ProjectsController(ISender sender) : ApiController
         Match(await sender.Send(new ListProjectInvitationsQuery(projectId), cancellationToken), Ok);
 
     [HttpPost("{projectId:guid}/invitations")]
+    [EnableRateLimiting(RateLimitPolicies.Invitations)]
     [ProducesResponseType<CreatedResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Invite(Guid projectId, InviteRequest request, CancellationToken cancellationToken) =>
         Match(await sender.Send(new InviteToProjectCommand(projectId, request.UserId, request.Role ?? ProjectRole.Member), cancellationToken),

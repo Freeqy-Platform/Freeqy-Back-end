@@ -6,6 +6,7 @@ using Freeqy.Domain.Users;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Freeqy.Api.Controllers;
 
@@ -23,12 +24,14 @@ public sealed class UsersController(ISender sender) : ApiController
 
     /// <summary>A public profile. Never includes the email or phone number.</summary>
     [HttpGet("{id:guid}")]
+    [EnableRateLimiting(RateLimitPolicies.PublicSearch)]
     [AllowAnonymous]
     [ProducesResponseType<PublicProfileResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetById(Guid id, CancellationToken cancellationToken) =>
         Match(await sender.Send(new GetPublicProfileQuery(id, null), cancellationToken), Ok);
 
     [HttpGet("by-username/{userName}")]
+    [EnableRateLimiting(RateLimitPolicies.PublicSearch)]
     [AllowAnonymous]
     [ProducesResponseType<PublicProfileResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetByUserName(string userName, CancellationToken cancellationToken) =>
@@ -76,6 +79,7 @@ public sealed class UsersController(ISender sender) : ApiController
 
     /// <summary>Uploads the profile photo (JPEG, PNG or WebP, max 5 MB).</summary>
     [HttpPut("me/photo")]
+    [EnableRateLimiting(RateLimitPolicies.Uploads)]
     [RequestSizeLimit(ImageFiles.MaxBytes + 64 * 1024)]
     [ProducesResponseType<ProfileImageResponse>(StatusCodes.Status200OK)]
     public Task<IActionResult> UploadPhoto(IFormFile file, CancellationToken cancellationToken) =>
@@ -87,6 +91,7 @@ public sealed class UsersController(ISender sender) : ApiController
 
     /// <summary>Uploads the banner image (JPEG, PNG or WebP, max 5 MB).</summary>
     [HttpPut("me/banner")]
+    [EnableRateLimiting(RateLimitPolicies.Uploads)]
     [RequestSizeLimit(ImageFiles.MaxBytes + 64 * 1024)]
     [ProducesResponseType<ProfileImageResponse>(StatusCodes.Status200OK)]
     public Task<IActionResult> UploadBanner(IFormFile file, CancellationToken cancellationToken) =>

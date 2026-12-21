@@ -6,6 +6,7 @@ using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Freeqy.Api.Controllers;
 
@@ -22,6 +23,7 @@ public sealed class OpeningsController(ISender sender) : ApiController
 
     /// <summary>By default the openings taking requests; includeClosed=true adds filled, closed and expired ones.</summary>
     [HttpGet("projects/{projectId:guid}/openings")]
+    [EnableRateLimiting(RateLimitPolicies.PublicSearch)]
     [AllowAnonymous]
     [ProducesResponseType<PagedResponse<OpeningSummaryResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> ProjectOpenings(Guid projectId, [FromQuery] HostListRequest request, CancellationToken cancellationToken) =>
@@ -33,6 +35,7 @@ public sealed class OpeningsController(ISender sender) : ApiController
         Created(await sender.Send(request.ToCreate(projectId, null), cancellationToken));
 
     [HttpGet("teams/{teamId:guid}/openings")]
+    [EnableRateLimiting(RateLimitPolicies.PublicSearch)]
     [AllowAnonymous]
     [ProducesResponseType<PagedResponse<OpeningSummaryResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> TeamOpenings(Guid teamId, [FromQuery] HostListRequest request, CancellationToken cancellationToken) =>
@@ -47,12 +50,14 @@ public sealed class OpeningsController(ISender sender) : ApiController
 
     /// <summary>Openings taking requests across public projects and teams. Filters: search, skillIds, hostType, categoryId, university, sort.</summary>
     [HttpGet("openings")]
+    [EnableRateLimiting(RateLimitPolicies.PublicSearch)]
     [AllowAnonymous]
     [ProducesResponseType<PagedResponse<OpeningSummaryResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Browse([FromQuery] BrowseOpeningsQuery query, CancellationToken cancellationToken) =>
         Match(await sender.Send(query, cancellationToken), Ok);
 
     [HttpGet("openings/{openingId:guid}")]
+    [EnableRateLimiting(RateLimitPolicies.PublicSearch)]
     [AllowAnonymous]
     [ProducesResponseType<OpeningDetailsResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(Guid openingId, CancellationToken cancellationToken) =>
@@ -77,6 +82,7 @@ public sealed class OpeningsController(ISender sender) : ApiController
 
     /// <summary>Apply with an optional message.</summary>
     [HttpPost("openings/{openingId:guid}/requests")]
+    [EnableRateLimiting(RateLimitPolicies.Invitations)]
     [ProducesResponseType<CreatedResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Apply(Guid openingId, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ApplyRequest? request, CancellationToken cancellationToken) =>
         Match(await sender.Send(new ApplyToOpeningCommand(openingId, request?.Message), cancellationToken),

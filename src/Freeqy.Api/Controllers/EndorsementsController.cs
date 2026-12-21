@@ -5,6 +5,7 @@ using Freeqy.Domain.Endorsements;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Freeqy.Api.Controllers;
 
@@ -21,6 +22,7 @@ public sealed class EndorsementsController(ISender sender) : ApiController
 {
     /// <summary>Endorses a member of the project. Starts Pending; the member is notified.</summary>
     [HttpPost("projects/{projectId:guid}/endorsements")]
+    [EnableRateLimiting(RateLimitPolicies.Invitations)]
     [ProducesResponseType<CreatedResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Write(Guid projectId, WriteRequest request, CancellationToken cancellationToken) =>
         Match(await sender.Send(new WriteEndorsementCommand(projectId, request.EndorsedUserId, request.Text, request.SkillIds), cancellationToken),
@@ -53,6 +55,7 @@ public sealed class EndorsementsController(ISender sender) : ApiController
 
     /// <summary>The writer edits it. It goes back to Pending and the member is notified again.</summary>
     [HttpPut("endorsements/{endorsementId:guid}")]
+    [EnableRateLimiting(RateLimitPolicies.Invitations)]
     public async Task<IActionResult> Edit(Guid endorsementId, EditRequest request, CancellationToken cancellationToken) =>
         Match(await sender.Send(new EditEndorsementCommand(endorsementId, request.Text, request.SkillIds), cancellationToken), NoContent);
 

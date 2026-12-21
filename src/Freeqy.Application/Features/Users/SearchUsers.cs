@@ -2,6 +2,7 @@ using FluentValidation;
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
+using Freeqy.Application.Features.Moderation;
 using Freeqy.Domain.Catalog;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Users;
@@ -11,7 +12,8 @@ namespace Freeqy.Application.Features.Users;
 /// <summary>
 /// Finds people to team up with. Only confirmed, unblocked accounts are listed (admins can pass
 /// <paramref name="IncludeBlocked"/> to find blocked ones). Users marked <see cref="UserAvailability.NotLookingForProjects"/>
-/// are excluded by default unless <paramref name="Availability"/> asks for them explicitly.
+/// are excluded by default unless <paramref name="Availability"/> asks for them explicitly. Users the caller blocked or
+/// was blocked by are left out.
 /// </summary>
 public sealed record SearchUsersQuery(
     string? Search = null,
@@ -49,6 +51,12 @@ public sealed class SearchUsersQueryHandler(IApplicationDbContext db, ICurrentUs
 
         if (!(query.IncludeBlocked && currentUser.IsInRole(Roles.Admin)))
             users = users.Where(u => u.BlockedAt == null);
+
+        if (currentUser.Id is { } me)
+        {
+            var blocked = db.BlockedWith(me);
+            users = users.Where(u => !blocked.Contains(u.Id));
+        }
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {

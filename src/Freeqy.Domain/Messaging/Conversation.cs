@@ -437,6 +437,21 @@ public sealed class Message : Entity
         return Result.Success();
     }
 
+    /// <summary>
+    /// An admin removes the message after a report (no author or time check). Like <see cref="Delete"/>, it clears the
+    /// attachments; the handler deletes their files. Removing a deleted message changes nothing.
+    /// </summary>
+    public void Remove(DateTime now)
+    {
+        if (IsDeleted)
+            return;
+
+        Content = null;
+        DeletedAt = now;
+        _attachments.Clear();
+        Raise(new MessageDeleted(ConversationId, Id));
+    }
+
     private Result CheckAuthor(Guid userId, DateTime now)
     {
         if (SenderId != userId)

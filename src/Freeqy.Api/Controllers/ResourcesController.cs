@@ -5,6 +5,7 @@ using Freeqy.Domain.Files;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Freeqy.Api.Controllers;
 
@@ -43,6 +44,7 @@ public sealed class ResourcesController(ISender sender) : ApiController
 
     /// <summary>Uploads a file (multipart: file, optional title and description). The title defaults to the file name.</summary>
     [HttpPost("projects/{projectId:guid}/resources/files")]
+    [EnableRateLimiting(RateLimitPolicies.Uploads)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(FileRequestLimit)]
     [ProducesResponseType<CreatedResponse>(StatusCodes.Status201Created)]
@@ -74,6 +76,7 @@ public sealed class ResourcesController(ISender sender) : ApiController
 
     /// <summary>Any member attaches a file (multipart: file). Up to 20 per task.</summary>
     [HttpPost("tasks/{taskId:guid}/attachments")]
+    [EnableRateLimiting(RateLimitPolicies.Uploads)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(FileRequestLimit)]
     [ProducesResponseType<CreatedResponse>(StatusCodes.Status201Created)]

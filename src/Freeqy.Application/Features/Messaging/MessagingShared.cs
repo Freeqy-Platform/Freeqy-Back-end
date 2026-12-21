@@ -2,6 +2,8 @@ using FluentValidation;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Storage;
 using Freeqy.Application.Features.Files;
+using Freeqy.Application.Features.Moderation;
+using Freeqy.Domain.Common;
 using Freeqy.Domain.Messaging;
 using Freeqy.Domain.Projects;
 using Freeqy.Domain.Teams;
@@ -31,7 +33,7 @@ public sealed record ParticipantResponse(
     Guid UserId, string UserName, string FirstName, string LastName, string? PhotoUrl, DateTime JoinedAt, DateTime LastReadAt);
 
 /// <param name="Title">The other user's name for a DM, the team or project name, or the channel name.</param>
-/// <param name="CanWrite">False when the caller left (read-only history) or the conversation is archived.</param>
+/// <param name="CanWrite">False when the caller left (read-only history), the conversation is archived, or (for a DM) the two users are blocked either way.</param>
 /// <param name="OtherUser">Set for direct conversations.</param>
 public sealed record ConversationSummaryResponse(
     Guid Id,
@@ -174,6 +176,33 @@ internal static class ConversationQueries
         });
     }
 
+    /// <summary>
+    /// Success when the user may post: <see cref="Conversation.CheckCanWrite"/>, and for a direct conversation the two
+    /// users aren't blocked either way (a blocked DM is read-only while the block lasts).
+    /// </summary>
+    public static async Task<Result> CheckCanWriteAsync(
+        this IApplicationDbContext db, Conversation conversation, Guid userId, CancellationToken cancellationToken)
+    {
+        var writable = conversation.CheckCanWrite(userId);
+        if (writable.IsFailure)
+            return writable;
+
+        if (conversation.Type == ConversationType.Direct && await db.IsDirectBlockedAsync(conversation.Id, userId, cancellationToken))
+            return MessagingErrors.ReadOnly;
+
+        return Result.Success();
+    }
+
+    /// <summary>True when the other user of the direct conversation and <paramref name="userId"/> are blocked either way.</summary>
+    public static Task<bool> IsDirectBlockedAsync(
+        this IApplicationDbContext db, Guid conversationId, Guid userId, CancellationToken cancellationToken)
+    {
+        var blocked = db.BlockedWith(userId);
+        return db.ConversationParticipants
+            .Where(p => p.ConversationId == conversationId && p.UserId != userId)
+            .AnyAsync(p => blocked.Contains(p.UserId), cancellationToken);
+    }
+
     public static async Task<ConversationDetailsResponse> DetailsAsync(
         this IApplicationDbContext db, Conversation conversation, Guid userId, CancellationToken cancellationToken)
     {
@@ -196,7 +225,7 @@ internal static class ConversationQueries
             conversation.ProjectId,
             conversation.IsPrivate,
             conversation.IsArchived,
-            conversation.CheckCanWrite(userId).IsSuccess,
+            (await db.CheckCanWriteAsync(conversation, userId, cancellationToken)).IsSuccess,
             conversation.CreatedAt,
             participants);
     }

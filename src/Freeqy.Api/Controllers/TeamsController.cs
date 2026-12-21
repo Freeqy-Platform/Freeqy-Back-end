@@ -5,6 +5,7 @@ using Freeqy.Domain.Teams;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Freeqy.Api.Controllers;
 
@@ -18,12 +19,14 @@ public sealed class TeamsController(ISender sender) : ApiController
 {
     /// <summary>Public teams, or with mine=true every team the caller belongs to.</summary>
     [HttpGet]
+    [EnableRateLimiting(RateLimitPolicies.PublicSearch)]
     [AllowAnonymous]
     [ProducesResponseType<PagedResponse<TeamSummaryResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List([FromQuery] ListTeamsQuery query, CancellationToken cancellationToken) =>
         Match(await sender.Send(query, cancellationToken), Ok);
 
     [HttpGet("{teamId:guid}")]
+    [EnableRateLimiting(RateLimitPolicies.PublicSearch)]
     [AllowAnonymous]
     [ProducesResponseType<TeamDetailsResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(Guid teamId, CancellationToken cancellationToken) =>
@@ -70,6 +73,7 @@ public sealed class TeamsController(ISender sender) : ApiController
         Match(await sender.Send(new ListTeamInvitationsQuery(teamId), cancellationToken), Ok);
 
     [HttpPost("{teamId:guid}/invitations")]
+    [EnableRateLimiting(RateLimitPolicies.Invitations)]
     [ProducesResponseType<CreatedResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Invite(Guid teamId, InviteRequest request, CancellationToken cancellationToken) =>
         Match(await sender.Send(new InviteToTeamCommand(teamId, request.UserId, request.Role ?? TeamRole.Member), cancellationToken),

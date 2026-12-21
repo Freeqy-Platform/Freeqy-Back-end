@@ -38,6 +38,9 @@ public sealed partial class Project
         if (!actor.CanManage)
             return ProjectErrors.NotAllowed;
 
+        if (IsSuspended)
+            return ProjectErrors.Suspended;
+
         if (Status == ProjectStatus.Archived)
             return ProjectErrors.Archived;
 
@@ -66,6 +69,9 @@ public sealed partial class Project
 
         if (!invitation.IsPending(now))
             return ProjectErrors.InvitationNotPending;
+
+        if (IsSuspended)
+            return ProjectErrors.Suspended;
 
         if (Status == ProjectStatus.Archived)
             return ProjectErrors.Archived;

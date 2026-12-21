@@ -81,17 +81,22 @@ public sealed class OpeningScope
         return new OpeningScope(
             actors.Select(a => a.UserId),
             actors.Where(a => a.CanManage).Select(a => a.UserId),
-            project.Visibility == ProjectVisibility.Public,
+            project.IsPublic,
             project.JoinBlocker)
         {
-            HostBlocker = project.Status == ProjectStatus.Archived ? ProjectErrors.Archived : null
+            HostBlocker = project.IsSuspended ? ProjectErrors.Suspended
+                : project.Status == ProjectStatus.Archived ? ProjectErrors.Archived
+                : null
         };
     }
 
     public static OpeningScope ForTeam(Team team)
     {
         var members = team.Members.Select(m => m.UserId).ToList();
-        return new OpeningScope(members, members.Where(team.CanManage), team.Visibility == TeamVisibility.Public, team.JoinBlocker);
+        return new OpeningScope(members, members.Where(team.CanManage), team.IsPublic, team.JoinBlocker)
+        {
+            HostBlocker = team.IsSuspended ? TeamErrors.Suspended : null
+        };
     }
 }
 
@@ -179,6 +184,10 @@ public sealed class Opening : Entity, IAuditable
     {
         if (!scope.CanManage(actorId))
             return OpeningErrors.NotAllowed;
+
+        // A suspended host is read-only (an archived project's openings can still be edited, as before)
+        if (scope.HostBlocker is { } blocked && (blocked == ProjectErrors.Suspended || blocked == TeamErrors.Suspended))
+            return blocked;
 
         if (details.Seats < FilledSeats)
             return OpeningErrors.SeatsBelowFilled(FilledSeats);
@@ -301,6 +310,20 @@ public sealed class Opening : Entity, IAuditable
         request.Respond(JoinRequestStatus.Rejected, actorId, reason, now);
         Raise(new JoinRequestRejected(Id, request.Id, request.ApplicantId, actorId, reason));
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Rejects the applicant's pending request without a reason, an event or a notification (used when a manager of
+    /// the host blocks the applicant, or the other way around). False when there was nothing pending.
+    /// </summary>
+    public bool RejectQuietly(Guid applicantId, DateTime now)
+    {
+        var request = PendingRequestOf(applicantId);
+        if (request is null)
+            return false;
+
+        request.Respond(JoinRequestStatus.Rejected, null, null, now);
+        return true;
     }
 
     /// <summary>The project or team was deleted: close and reject what is pending, with <paramref name="reason"/>.</summary>

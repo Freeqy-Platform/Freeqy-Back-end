@@ -50,6 +50,7 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                     NormalizedName = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
                     Description = table.Column<string>(type: "nvarchar(2000)", maxLength: 2000, nullable: true),
                     Visibility = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
+                    SuspendedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
                     CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
                     UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
                     DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
@@ -284,6 +285,7 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                     TaskId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     MilestoneId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     EndorsementId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    ReportId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     Title = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
                     Body = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: false),
                     Count = table.Column<int>(type: "int", nullable: false),
@@ -319,6 +321,7 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                     OwnerType = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
                     OwnerUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     OwnerTeamId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    SuspendedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
                     CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
                     UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
                     DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
@@ -365,6 +368,37 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                         principalTable: "Users",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "Reports",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ReporterId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    TargetType = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+                    TargetId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    TargetOwnerId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    Reason = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+                    Details = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: true),
+                    Snapshot = table.Column<string>(type: "nvarchar(2000)", maxLength: 2000, nullable: true),
+                    Status = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    ReviewerId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    ReviewStartedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    Action = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: true),
+                    AdminNote = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: true),
+                    ClosedById = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    ClosedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Reports", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_Reports_Users_ReporterId",
+                        column: x => x.ReporterId,
+                        principalTable: "Users",
+                        principalColumn: "Id");
                 });
 
             migrationBuilder.CreateTable(
@@ -449,6 +483,32 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                     table.ForeignKey(
                         name: "FK_TeamMembers_Users_UserId",
                         column: x => x.UserId,
+                        principalTable: "Users",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "UserBlocks",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    BlockerId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    BlockedId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_UserBlocks", x => x.Id);
+                    table.CheckConstraint("CK_UserBlocks_NotSelf", "[BlockerId] <> [BlockedId]");
+                    table.ForeignKey(
+                        name: "FK_UserBlocks_Users_BlockedId",
+                        column: x => x.BlockedId,
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_UserBlocks_Users_BlockerId",
+                        column: x => x.BlockerId,
                         principalTable: "Users",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
@@ -872,6 +932,7 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                     RepoUrl = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
                     IsPublished = table.Column<bool>(type: "bit", nullable: false),
                     PublishedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    RemovedByAdminAt = table.Column<DateTime>(type: "datetime2", nullable: true),
                     CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
                     UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
                 },
@@ -1842,6 +1903,12 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 column: "OwnerUserId");
 
             migrationBuilder.CreateIndex(
+                name: "IX_Projects_SuspendedAt",
+                table: "Projects",
+                column: "SuspendedAt",
+                filter: "[SuspendedAt] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Projects_Visibility_Status_CreatedAt",
                 table: "Projects",
                 columns: new[] { "Visibility", "Status", "CreatedAt" });
@@ -1883,6 +1950,33 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 name: "IX_RefreshTokens_UserId_RevokedAt",
                 table: "RefreshTokens",
                 columns: new[] { "UserId", "RevokedAt" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Reports_OpenPerReporter",
+                table: "Reports",
+                columns: new[] { "ReporterId", "TargetType", "TargetId" },
+                unique: true,
+                filter: "[Status] IN ('Open', 'InReview')");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Reports_ReporterId_CreatedAt",
+                table: "Reports",
+                columns: new[] { "ReporterId", "CreatedAt" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Reports_Status_CreatedAt",
+                table: "Reports",
+                columns: new[] { "Status", "CreatedAt" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Reports_TargetOwnerId",
+                table: "Reports",
+                column: "TargetOwnerId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Reports_TargetType_TargetId_Status",
+                table: "Reports",
+                columns: new[] { "TargetType", "TargetId", "Status" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_ShowcaseImages_ShowcaseId_Position",
@@ -2044,6 +2138,12 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 filter: "[DeletedAt] IS NULL");
 
             migrationBuilder.CreateIndex(
+                name: "IX_Teams_SuspendedAt",
+                table: "Teams",
+                column: "SuspendedAt",
+                filter: "[SuspendedAt] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Teams_Visibility_CreatedAt",
                 table: "Teams",
                 columns: new[] { "Visibility", "CreatedAt" });
@@ -2058,6 +2158,17 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 name: "IX_Tracks_NormalizedName",
                 table: "Tracks",
                 column: "NormalizedName",
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UserBlocks_BlockedId",
+                table: "UserBlocks",
+                column: "BlockedId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UserBlocks_BlockerId_BlockedId",
+                table: "UserBlocks",
+                columns: new[] { "BlockerId", "BlockedId" },
                 unique: true);
 
             migrationBuilder.CreateIndex(
@@ -2186,6 +2297,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 name: "RefreshTokens");
 
             migrationBuilder.DropTable(
+                name: "Reports");
+
+            migrationBuilder.DropTable(
                 name: "ShowcaseImages");
 
             migrationBuilder.DropTable(
@@ -2214,6 +2328,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
 
             migrationBuilder.DropTable(
                 name: "TeamMembers");
+
+            migrationBuilder.DropTable(
+                name: "UserBlocks");
 
             migrationBuilder.DropTable(
                 name: "UserCertificates");

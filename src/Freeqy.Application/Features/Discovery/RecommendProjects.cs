@@ -53,7 +53,7 @@ public sealed class RecommendProjectsQueryHandler(
 
         var eligibleProjects = db.Projects
             .Where(p =>
-                p.Visibility == ProjectVisibility.Public &&
+                p.Visibility == ProjectVisibility.Public && p.SuspendedAt == null &&
                 (p.Status == ProjectStatus.Planning || p.Status == ProjectStatus.Active) &&
                 !p.Members.Any(m => m.UserId == userId) &&
                 (p.OwnerTeamId == null || !db.TeamMembers.Any(tm =>

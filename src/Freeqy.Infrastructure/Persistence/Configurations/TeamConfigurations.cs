@@ -17,6 +17,9 @@ internal sealed class TeamConfiguration : IEntityTypeConfiguration<Team>
         builder.Property(t => t.Description).HasMaxLength(Team.DescriptionMaxLength);
         builder.Property(t => t.Visibility).HasConversion<string>().HasMaxLength(16);
         builder.Ignore(t => t.OwnerId);
+        builder.Ignore(t => t.IsSuspended);
+        builder.Ignore(t => t.IsPublic);
+        builder.HasIndex(t => t.SuspendedAt).HasFilter("[SuspendedAt] IS NOT NULL");
 
         // Names are unique among live teams; a deleted team frees its name
         builder.HasIndex(t => t.NormalizedName).IsUnique().HasFilter("[DeletedAt] IS NULL");

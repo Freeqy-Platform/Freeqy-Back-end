@@ -28,7 +28,7 @@ public sealed class GetTeamQueryHandler(IApplicationDbContext db, ICurrentUser c
         var myRole = currentUser.Id is { } id ? team.MemberOf(id)?.Role : null;
         var members = await db.MembersAsync(team.Id, cancellationToken);
 
-        return new TeamDetailsResponse(team.Id, team.Name, team.Description, team.Visibility, team.CreatedAt, myRole, members);
+        return new TeamDetailsResponse(team.Id, team.Name, team.Description, team.Visibility, team.CreatedAt, myRole, members, team.IsSuspended);
     }
 }
 
@@ -78,7 +78,7 @@ public sealed class ListTeamsQueryHandler(
 
         teams = query.Mine && userId is not null
             ? teams.Where(t => t.Members.Any(m => m.UserId == userId))
-            : teams.Where(t => t.Visibility == TeamVisibility.Public);
+            : teams.Where(t => t.Visibility == TeamVisibility.Public && t.SuspendedAt == null);
 
         var skillIds = query.SkillIds?.Distinct().ToList() ?? [];
         if (skillIds.Count > 0)

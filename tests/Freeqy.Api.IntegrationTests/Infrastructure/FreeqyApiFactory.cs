@@ -130,6 +130,8 @@ public sealed class FreeqyApiFactory : WebApplicationFactory<Program>, IAsyncLif
         builder.UseSetting("App:FrontendUrl", "http://frontend.test");
         builder.UseSetting("RateLimiting:Authentication:PermitLimit", "10000");
         builder.UseSetting("RateLimiting:Global:PermitLimit", "10000");
+        foreach (var policy in new[] { "Reports", "Messages", "DirectConversations", "Uploads", "Invitations", "PublicSearch" })
+            builder.UseSetting($"RateLimiting:{policy}:PermitLimit", "10000");
         builder.UseSetting("Database:SeedAdmin:Email", AdminEmail);
         builder.UseSetting("Database:SeedAdmin:Password", AdminPassword);
         // Tests run the cleanup themselves, so the job can't delete rows a test is looking at

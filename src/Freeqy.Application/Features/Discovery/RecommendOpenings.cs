@@ -59,7 +59,7 @@ public sealed class RecommendOpeningsQueryHandler(
                 (
                     (o.ProjectId != null && db.Projects.Any(p =>
                         p.Id == o.ProjectId &&
-                        p.Visibility == ProjectVisibility.Public &&
+                        p.Visibility == ProjectVisibility.Public && p.SuspendedAt == null &&
                         (p.Status == ProjectStatus.Planning || p.Status == ProjectStatus.Active) &&
                         !p.Members.Any(m => m.UserId == userId) &&
                         (p.OwnerTeamId == null || !db.TeamMembers.Any(tm =>
@@ -68,7 +68,7 @@ public sealed class RecommendOpeningsQueryHandler(
                         !p.Invitations.Any(i => i.InviteeId == userId && i.Status == InvitationStatus.Pending && i.ExpiresAt > now))) ||
                     (o.TeamId != null && db.Teams.Any(t =>
                         t.Id == o.TeamId &&
-                        t.Visibility == TeamVisibility.Public &&
+                        t.Visibility == TeamVisibility.Public && t.SuspendedAt == null &&
                         !t.Members.Any(m => m.UserId == userId) &&
                         !t.Invitations.Any(i => i.InviteeId == userId && i.Status == InvitationStatus.Pending && i.ExpiresAt > now)))
                 ));

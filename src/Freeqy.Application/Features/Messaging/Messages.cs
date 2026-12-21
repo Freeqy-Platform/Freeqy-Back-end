@@ -82,6 +82,10 @@ public sealed class SendMessageCommandHandler(IApplicationDbContext db, ICurrent
         if (conversation is null)
             return MessagingErrors.NotFound;
 
+        var writable = await db.CheckCanWriteAsync(conversation, userId, cancellationToken);
+        if (writable.IsFailure)
+            return writable.Error;
+
         var posted = conversation.Post(userId, command.Content, timeProvider.GetUtcNow().UtcDateTime);
         if (posted.IsFailure)
             return posted.Error;
@@ -125,7 +129,7 @@ public sealed class SendMessageWithFilesCommandHandler(
             return MessagingErrors.NotFound;
 
         // Everything that can refuse the files is checked before they're stored
-        var writable = conversation.CheckCanWrite(userId);
+        var writable = await db.CheckCanWriteAsync(conversation, userId, cancellationToken);
         if (writable.IsFailure)
             return writable.Error;
 
@@ -185,7 +189,7 @@ public sealed class EditMessageCommandHandler(IApplicationDbContext db, ICurrent
     }
 }
 
-/// <summary>Author only, within 15 minutes. Its files are deleted from storage.</summary>
+/// <summary>Author only, within 15 minutes. Its files are deleted from storage. Also allowed in a DM made read-only by a block.</summary>
 public sealed record DeleteMessageCommand(Guid ConversationId, Guid MessageId) : ICommand;
 
 public sealed class DeleteMessageCommandHandler(
@@ -198,7 +202,7 @@ public sealed class DeleteMessageCommandHandler(
     public async ValueTask<Result> Handle(DeleteMessageCommand command, CancellationToken cancellationToken)
     {
         var userId = currentUser.Id!.Value;
-        var found = await db.LoadWritableMessageAsync(command.ConversationId, command.MessageId, userId, cancellationToken);
+        var found = await db.LoadWritableMessageAsync(command.ConversationId, command.MessageId, userId, cancellationToken, ignoreBlocks: true);
         if (found.IsFailure)
             return found.Error;
 
@@ -217,10 +221,12 @@ internal static class MessageQueries
 {
     /// <summary>
     /// The message, if the caller can read the conversation (else 404) and can still post in it (else 403).
-    /// Messages a participant who left can't see count as not found.
+    /// Messages a participant who left can't see count as not found. A DM between blocked users is read-only (403)
+    /// unless <paramref name="ignoreBlocks"/>.
     /// </summary>
     public static async Task<Result<Message>> LoadWritableMessageAsync(
-        this IApplicationDbContext db, Guid conversationId, Guid messageId, Guid userId, CancellationToken cancellationToken)
+        this IApplicationDbContext db, Guid conversationId, Guid messageId, Guid userId, CancellationToken cancellationToken,
+        bool ignoreBlocks = false)
     {
         var conversation = await db.LoadForUserAsync(conversationId, userId, cancellationToken);
         if (conversation is null || !conversation.CanRead(userId))
@@ -233,7 +239,7 @@ internal static class MessageQueries
         if (message is null || leftAt is not null && message.SentAt > leftAt)
             return MessagingErrors.MessageNotFound;
 
-        var writable = conversation.CheckCanWrite(userId);
+        var writable = ignoreBlocks ? conversation.CheckCanWrite(userId) : await db.CheckCanWriteAsync(conversation, userId, cancellationToken);
         if (writable.IsFailure)
             return writable.Error;
 
