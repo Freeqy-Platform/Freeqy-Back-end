@@ -2,6 +2,7 @@ using FluentValidation;
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
+using Freeqy.Application.Features.Account;
 using Freeqy.Application.Features.Teams;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Milestones;
@@ -62,6 +63,9 @@ public sealed class CreateProjectCommandHandler(IApplicationDbContext db, ICurre
         }
         else
         {
+            if (await db.IsDeletionPendingAsync(userId, cancellationToken))
+                return Freeqy.Domain.Users.UserErrors.DeletionPending;
+
             if (await db.OwnedProjectCountAsync(ProjectOwnerType.User, userId, cancellationToken) >= Project.MaxOwnedProjects)
                 return ProjectErrors.TooManyOwnedProjects;
 

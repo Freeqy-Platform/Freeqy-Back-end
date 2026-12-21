@@ -1,6 +1,7 @@
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
+using Freeqy.Application.Features.Legal;
 using Freeqy.Application.Features.Moderation;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Users;
@@ -28,9 +29,13 @@ public sealed class GetMyProfileQueryHandler(IApplicationDbContext db, ICurrentU
         var profile = await ProfileReader.BuildAsync(db, user, includePendingSkills: true, cancellationToken);
         var roles = await userManager.GetRolesAsync(user);
 
+        var mustAcceptTerms = await db.MustAcceptAsync(user.Id, cancellationToken);
+
         return new MyProfileResponse(
             profile,
-            new AccountResponse(user.Email!, user.EmailConfirmed, user.PhoneNumber, roles.Order().ToList()));
+            new AccountResponse(user.Email!, user.EmailConfirmed, user.PhoneNumber, roles.Order().ToList()),
+            mustAcceptTerms,
+            user.IsDeletionPending ? user.DeletionScheduledFor : null);
     }
 }
 

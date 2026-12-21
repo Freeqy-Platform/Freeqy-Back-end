@@ -35,10 +35,13 @@ public static class DependencyInjection
         services.AddEmail(configuration, environment);
         services.AddFileStorage(configuration, environment);
 
-        services.AddHealthChecks().AddDbContextCheck<ApplicationDbContext>("database");
+        // Tagged "ready": only /health/ready runs it; /health is liveness and touches nothing
+        services.AddHealthChecks().AddDbContextCheck<ApplicationDbContext>("database", tags: ["ready"]);
+        services.AddMemoryCache();
         services.AddHostedService<NotificationCleanupJob>();
         services.AddHostedService<MeetingReminderJob>();
         services.AddHostedService<TaskReminderJob>();
+        services.AddHostedService<AccountDeletionJob>();
 
         return services;
     }
@@ -132,7 +135,8 @@ public static class DependencyInjection
                         if (!string.IsNullOrEmpty(token) && context.HttpContext.Request.Path.StartsWithSegments("/hubs"))
                             context.Token = token;
                         return Task.CompletedTask;
-                    }
+                    },
+                    OnTokenValidated = DeletedAccountTokenCheck.ValidateAsync
                 };
             });
 

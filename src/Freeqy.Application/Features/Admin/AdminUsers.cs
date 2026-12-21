@@ -1,11 +1,13 @@
 using FluentValidation;
 using Freeqy.Application.Abstractions.Data;
+using Freeqy.Application.Abstractions.Email;
 using Freeqy.Application.Abstractions.Messaging;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Moderation;
 using Freeqy.Domain.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Freeqy.Application.Features.Admin;
 
@@ -213,5 +215,25 @@ internal static class AdminQueries
             user.Block(reason, now);
 
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Tells the owner their account was blocked. Call it after the block is saved. An email failure is logged and
+    /// never fails the request; an account without an email (deleted) is skipped.
+    /// </summary>
+    public static async Task SendAccountBlockedEmailAsync(
+        this IEmailService emailService, User user, string reason, ILogger logger, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(user.Email))
+            return;
+
+        try
+        {
+            await emailService.SendAccountBlockedAsync(user, reason, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not send the account-blocked email to user {UserId}", user.Id);
+        }
     }
 }

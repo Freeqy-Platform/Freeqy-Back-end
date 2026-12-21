@@ -72,7 +72,7 @@ public sealed class WriteEndorsementCommandHandler(IApplicationDbContext db, ICu
         if (EndorsementRules.RoleOf(actor) is null)
             return project.IsVisibleTo(actor) ? EndorsementErrors.NotAllowed : ProjectErrors.NotFound;
 
-        var endorsedExists = await db.Users.AnyAsync(u => u.Id == command.EndorsedUserId && u.BlockedAt == null, cancellationToken);
+        var endorsedExists = await db.Users.AnyAsync(u => u.Id == command.EndorsedUserId && u.BlockedAt == null && u.AccountDeletedAt == null, cancellationToken);
         var isOrWasMember = endorsedExists && (project.IsMember(command.EndorsedUserId) ||
             await EndorsementQueries.LeftProjectAsync(db, command.ProjectId, command.EndorsedUserId, cancellationToken));
 

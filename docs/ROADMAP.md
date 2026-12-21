@@ -169,12 +169,12 @@ tests/
   - [x] Endorsement من الـ Owner/Lead أو الـ Supervisor على مساهمة العضو في مشروع Active أو Completed: نص (20-1000 حرف) ولحد 3 skills، واحد لكل كاتب وعضو ومشروع. العضو يوافق أو يرفض، ويقدر يخبّي اللي وافق عليه. الكاتب يعدّل (يرجع للموافقة) أو يمسح. يظهر في الـ portfolio (مش للمشاريع الـ private)، وعدده في الـ public profile، وفيه notifications. ✅ (3.2)
   - [x] صفحة Showcase للمشروع المكتمل (anonymous): ملخص ووصف markdown، لينك demo و repo ولحد 5 لينكات تانية، لحد 8 صور public بترتيب و cover، والأعضاء بأدوارهم ومساهماتهم. الـ Owner/Lead يعدّلوها وينشروها، وبتظهر بس لما المشروع يبقى Public و Completed. مسح المشروع بيمسحها بصورها، والـ portfolio بيربط بيها. ✅ (3.2، التفاصيل في `docs/HANDOFF.md`)
 - [x] **Moderation و Trust:** report على المستخدم والمشروع والـ team والرسالة والـ endorsement والـ showcase (أسباب ثابتة، Open/InReview/Resolved/Dismissed)، و block كامل في الاتجاهين بين المستخدمين (DMs، دعوات، endorsements، join requests، بحث، بروفايل، portfolio)، و admin dashboard (إحصائيات، مستخدمين، طابور reports بإجراءات: مسح المحتوى أو suspend أو block الحساب)، و rate limits للـ routes الحساسة مع Retry-After. ✅ (3.3، التفاصيل في `docs/HANDOFF.md`)
-- **Production readiness:**
-  - Secrets في env أو Key Vault.
-  - HTTPS، و security headers.
-  - Backups للداتابيز، و monitoring (OpenTelemetry، و Seq أو App Insights).
-  - Email templates نهائية.
-  - شروط الاستخدام والخصوصية: الـ endpoint لقبولها، وتصدير الحساب ومسحه.
+- **Production readiness:** ✅ (3.4، التفاصيل في `docs/HANDOFF.md` و `docs/operations.md`)
+  - [x] Secrets في env vars، والـ API بيرفض يقوم في Production لو secret ناقص أو placeholder أو localhost.
+  - [x] HTTPS و HSTS ورا proxy (ForwardedHeaders)، و security headers و CSP.
+  - [x] Backups للداتابيز (scripts و service اختياري بيحتفظ 7 أيام)، و monitoring (OpenTelemetry و Serilog و Seq، و `/health/ready`، و correlation id).
+  - [x] Email templates نهائية بـ layout واحد ونسخة نص، وإيميلات الحساب (ترحيب، تغيير الباسورد، المسح، الـ block).
+  - [x] شروط الاستخدام والخصوصية بنسخ وقبول، وتصدير الحساب JSON، ومسح الحساب بعد 14 يوم مع anonymize.
 - **Deploy:** Docker و CI/CD (build، test، push image، deploy) على staging ثم production.
 
 ---

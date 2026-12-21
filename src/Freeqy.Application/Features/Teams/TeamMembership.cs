@@ -2,6 +2,7 @@ using FluentValidation;
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
+using Freeqy.Application.Features.Account;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Teams;
 
@@ -54,6 +55,11 @@ public sealed class TransferTeamOwnershipCommandHandler(IApplicationDbContext db
         if (team.OwnerId == actorId && command.NewOwnerId != actorId && team.IsMember(command.NewOwnerId) &&
             await db.OwnedCountAsync(command.NewOwnerId, cancellationToken) >= Team.MaxOwnedTeamsPerUser)
             return TeamErrors.TooManyOwnedTeams;
+
+        // A member waiting for deletion can't become an owner (the deletion would be cancelled for it)
+        if (team.OwnerId == actorId && team.IsMember(command.NewOwnerId) &&
+            await db.IsDeletionPendingAsync(command.NewOwnerId, cancellationToken))
+            return Freeqy.Domain.Users.UserErrors.DeletionPending;
 
         var transferred = team.TransferOwnership(actorId, command.NewOwnerId);
         if (transferred.IsFailure)

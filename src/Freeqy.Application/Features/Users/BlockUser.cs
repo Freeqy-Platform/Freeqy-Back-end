@@ -1,11 +1,14 @@
 using FluentValidation;
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
+using Freeqy.Application.Abstractions.Email;
 using Freeqy.Application.Abstractions.Messaging;
+using Freeqy.Application.Features.Admin;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Freeqy.Application.Features.Users;
 
@@ -21,7 +24,9 @@ public sealed class BlockUserCommandHandler(
     IApplicationDbContext db,
     UserManager<User> userManager,
     ICurrentUser currentUser,
-    TimeProvider timeProvider) : ICommandHandler<BlockUserCommand>
+    IEmailService emailService,
+    TimeProvider timeProvider,
+    ILogger<BlockUserCommandHandler> logger) : ICommandHandler<BlockUserCommand>
 {
     public async ValueTask<Result> Handle(BlockUserCommand command, CancellationToken cancellationToken)
     {
@@ -35,8 +40,13 @@ public sealed class BlockUserCommandHandler(
         if (await userManager.IsInRoleAsync(user, Roles.Admin))
             return UserErrors.CannotBlockAdmin;
 
+        var wasBlocked = user.IsBlocked;
         user.Block(command.Reason, timeProvider.GetUtcNow().UtcDateTime);
         await db.SaveChangesAsync(cancellationToken);
+
+        // Only the first block is announced (blocking again just updates the reason)
+        if (!wasBlocked)
+            await emailService.SendAccountBlockedEmailAsync(user, user.BlockReason ?? command.Reason, logger, cancellationToken);
 
         return Result.Success();
     }

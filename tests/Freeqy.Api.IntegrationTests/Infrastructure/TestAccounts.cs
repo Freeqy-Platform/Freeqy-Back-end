@@ -28,7 +28,7 @@ public static class TestAccounts
         var userName = $"user_{id}";
 
         (await anonymous.PostAsJsonAsync("/api/v1/auth/register",
-                new { email, userName, password = Password, firstName, lastName }))
+                new { email, userName, password = Password, firstName, lastName, acceptTerms = true }))
             .EnsureSuccessStatusCode();
 
         var (userId, code) = factory.Emails.Last(email, "confirm").ReadLink();

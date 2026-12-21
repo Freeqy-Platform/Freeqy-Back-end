@@ -3,6 +3,7 @@ using Freeqy.Domain.Catalog;
 using Freeqy.Domain.Endorsements;
 using Freeqy.Domain.Files;
 using Freeqy.Domain.Kanban;
+using Freeqy.Domain.Legal;
 using Freeqy.Domain.Meetings;
 using Freeqy.Domain.Milestones;
 using Freeqy.Domain.Moderation;
@@ -32,6 +33,9 @@ public interface IApplicationDbContext
     /// <summary>Identity's role tables (declared by IdentityDbContext), for admin queries.</summary>
     DbSet<IdentityRole<Guid>> Roles { get; }
     DbSet<IdentityUserRole<Guid>> UserRoles { get; }
+    DbSet<IdentityUserLogin<Guid>> UserLogins { get; }
+    DbSet<IdentityUserClaim<Guid>> UserClaims { get; }
+    DbSet<IdentityUserToken<Guid>> UserTokens { get; }
 
     DbSet<Track> Tracks { get; }
     DbSet<Skill> Skills { get; }
@@ -92,5 +96,11 @@ public interface IApplicationDbContext
     DbSet<Report> Reports { get; }
     DbSet<UserBlock> UserBlocks { get; }
 
+    DbSet<LegalDocument> LegalDocuments { get; }
+    DbSet<LegalAcceptance> LegalAcceptances { get; }
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <paramref name="work"/> (bulk statements and SaveChanges) in one transaction, retried as a whole.</summary>
+    Task ExecuteInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken = default);
 }

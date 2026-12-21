@@ -97,15 +97,23 @@ internal static class NotificationQueries
     public static async Task<List<Guid>> WantingAsync(
         this IApplicationDbContext db, IReadOnlyCollection<Guid> userIds, NotificationType type, CancellationToken cancellationToken)
     {
-        if (userIds.Count == 0 || !NotificationTypes.CanBeDisabled(type))
-            return userIds.ToList();
+        if (userIds.Count == 0)
+            return [];
+
+        // Deleted accounts never get new notifications
+        var active = await db.Users
+            .Where(u => userIds.Contains(u.Id) && u.AccountDeletedAt == null)
+            .Select(u => u.Id)
+            .ToListAsync(cancellationToken);
+        if (active.Count == 0 || !NotificationTypes.CanBeDisabled(type))
+            return active;
 
         var off = await db.NotificationPreferences
-            .Where(p => p.Type == type && !p.Enabled && userIds.Contains(p.UserId))
+            .Where(p => p.Type == type && !p.Enabled && active.Contains(p.UserId))
             .Select(p => p.UserId)
             .ToListAsync(cancellationToken);
 
-        return userIds.Except(off).ToList();
+        return active.Except(off).ToList();
     }
 }
 
