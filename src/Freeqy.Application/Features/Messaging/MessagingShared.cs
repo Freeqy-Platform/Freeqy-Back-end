@@ -193,14 +193,18 @@ internal static class ConversationQueries
         return Result.Success();
     }
 
-    /// <summary>True when the other user of the direct conversation and <paramref name="userId"/> are blocked either way.</summary>
+    /// <summary>
+    /// True when the other user of the direct conversation and <paramref name="userId"/> are blocked either way, or the
+    /// other user deleted their account (the history stays readable, nobody can write to it).
+    /// </summary>
     public static Task<bool> IsDirectBlockedAsync(
         this IApplicationDbContext db, Guid conversationId, Guid userId, CancellationToken cancellationToken)
     {
         var blocked = db.BlockedWith(userId);
+        var deleted = db.Users.Where(u => u.AccountDeletedAt != null).Select(u => u.Id);
         return db.ConversationParticipants
             .Where(p => p.ConversationId == conversationId && p.UserId != userId)
-            .AnyAsync(p => blocked.Contains(p.UserId), cancellationToken);
+            .AnyAsync(p => blocked.Contains(p.UserId) || deleted.Contains(p.UserId), cancellationToken);
     }
 
     public static async Task<ConversationDetailsResponse> DetailsAsync(

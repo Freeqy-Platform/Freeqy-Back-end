@@ -2,6 +2,7 @@ using FluentValidation;
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
 using Freeqy.Application.Abstractions.Messaging;
+using Freeqy.Application.Features.Account;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Teams;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +25,9 @@ public sealed class CreateTeamCommandHandler(IApplicationDbContext db, ICurrentU
     public async ValueTask<Result<Guid>> Handle(CreateTeamCommand command, CancellationToken cancellationToken)
     {
         var userId = currentUser.Id!.Value;
+
+        if (await db.IsDeletionPendingAsync(userId, cancellationToken))
+            return Freeqy.Domain.Users.UserErrors.DeletionPending;
 
         if (await db.OwnedCountAsync(userId, cancellationToken) >= Team.MaxOwnedTeamsPerUser)
             return TeamErrors.TooManyOwnedTeams;

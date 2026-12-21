@@ -136,6 +136,7 @@ public sealed class FreeqyApiFactory : WebApplicationFactory<Program>, IAsyncLif
         builder.UseSetting("Database:SeedAdmin:Password", AdminPassword);
         // Tests run the cleanup themselves, so the job can't delete rows a test is looking at
         builder.UseSetting("Notifications:CleanupEnabled", "false");
+        builder.UseSetting("Authentication:DeletedAccountCacheSeconds", "0");
         builder.UseSetting("Meetings:RemindersEnabled", "false");
         builder.UseSetting("Tasks:RemindersEnabled", "false");
 
@@ -212,7 +213,7 @@ public sealed class ApiCollection : ICollectionFixture<FreeqyApiFactory>
     public const string Name = "api";
 }
 
-public sealed record SentEmail(string To, string Subject, string Html)
+public sealed record SentEmail(string To, string Subject, string Html, string? Text = null)
 {
     /// <summary>Reads userId and code back out of the link in the email body.</summary>
     public (Guid UserId, string Code) ReadLink()
@@ -228,6 +229,12 @@ public sealed record SentEmail(string To, string Subject, string Html)
 public sealed class CapturingEmailSender : IEmailSender
 {
     private readonly ConcurrentQueue<SentEmail> _sent = new();
+
+    public Task SendAsync(string to, string subject, string htmlBody, string? textBody, CancellationToken cancellationToken)
+    {
+        _sent.Enqueue(new SentEmail(to, subject, htmlBody, textBody));
+        return Task.CompletedTask;
+    }
 
     public Task SendAsync(string to, string subject, string htmlBody, CancellationToken cancellationToken)
     {

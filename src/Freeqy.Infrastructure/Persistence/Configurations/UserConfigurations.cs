@@ -25,6 +25,9 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.Ignore(u => u.FullName);
         builder.Ignore(u => u.IsBlocked);
+        builder.Ignore(u => u.IsDeletionPending);
+        builder.Ignore(u => u.IsDeleted);
+        builder.HasIndex(u => u.DeletionScheduledFor).HasFilter("[DeletionScheduledFor] IS NOT NULL AND [AccountDeletedAt] IS NULL");
 
         // A deactivated track stays on profiles; tracks are never deleted, but don't let a delete wipe users
         builder.HasOne<Track>().WithMany().HasForeignKey(u => u.TrackId).OnDelete(DeleteBehavior.SetNull);

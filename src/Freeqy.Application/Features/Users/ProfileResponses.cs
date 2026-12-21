@@ -49,7 +49,16 @@ public sealed record PublicProfileResponse(
 /// <summary>Private account data, only returned to the owner.</summary>
 public sealed record AccountResponse(string Email, bool EmailConfirmed, string? PhoneNumber, IReadOnlyList<string> Roles);
 
-public sealed record MyProfileResponse(PublicProfileResponse Profile, AccountResponse Account);
+/// <summary>
+/// The caller's own profile. <paramref name="MustAcceptTerms"/>: a current Terms or Privacy version exists that they haven't
+/// accepted (the client asks them; the API isn't locked). <paramref name="DeletionScheduledFor"/>: when their requested
+/// account deletion runs (null when none is pending). Never part of public profiles.
+/// </summary>
+public sealed record MyProfileResponse(
+    PublicProfileResponse Profile,
+    AccountResponse Account,
+    bool MustAcceptTerms = false,
+    DateTime? DeletionScheduledFor = null);
 
 /// <summary>One row in user search results.</summary>
 public sealed record UserSummaryResponse(

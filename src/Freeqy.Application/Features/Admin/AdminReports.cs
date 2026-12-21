@@ -1,6 +1,7 @@
 using FluentValidation;
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
+using Freeqy.Application.Abstractions.Email;
 using Freeqy.Application.Abstractions.Messaging;
 using Freeqy.Application.Abstractions.Storage;
 using Freeqy.Application.Features.Files;
@@ -274,6 +275,7 @@ public sealed class ResolveReportCommandHandler(
     UserManager<User> userManager,
     IFileStorage storage,
     TimeProvider timeProvider,
+    IEmailService emailService,
     ILogger<ResolveReportCommandHandler> logger) : ICommandHandler<ResolveReportCommand>
 {
     public async ValueTask<Result> Handle(ResolveReportCommand command, CancellationToken cancellationToken)
@@ -287,15 +289,19 @@ public sealed class ResolveReportCommandHandler(
         if (!report.IsOpen)
             return ReportErrors.AlreadyClosed;
 
+        User? newlyBlocked = null;
         if (command.Action == ReportAction.BlockUser)
         {
             if (report.TargetOwnerId is not { } ownerId)
                 return ReportErrors.ActionNotSupported;
 
+            var wasBlocked = await db.Users.AnyAsync(u => u.Id == ownerId && u.BlockedAt != null, cancellationToken);
             var blocked = await db.BlockAccountAsync(userManager, ownerId, $"Report: {report.Reason}", now, cancellationToken);
             // An owner whose account no longer exists: nothing to block, the reports are still closed
             if (blocked.IsFailure && blocked.Error != UserErrors.NotFound)
                 return blocked;
+            if (blocked.IsSuccess && !wasBlocked)
+                newlyBlocked = await db.Users.FirstOrDefaultAsync(u => u.Id == ownerId, cancellationToken);
         }
 
         // Content already gone (deleted by its owner): close the reports without telling the owner it was removed
@@ -316,6 +322,8 @@ public sealed class ResolveReportCommandHandler(
 
         await db.SaveChangesAsync(cancellationToken);
         await storage.DeleteQuietlyAsync(storageKeys, logger, cancellationToken);
+        if (newlyBlocked is not null)
+            await emailService.SendAccountBlockedEmailAsync(newlyBlocked, newlyBlocked.BlockReason ?? "", logger, cancellationToken);
         return Result.Success();
     }
 

@@ -18,7 +18,7 @@ public sealed class AuthEndpointsTests(FreeqyApiFactory factory)
         var (email, userName) = NewIdentity();
 
         var register = await _client.PostAsJsonAsync("/api/v1/auth/register",
-            new { email, userName, password = Password, firstName = "Mona", lastName = "Ali" });
+            new { email, userName, password = Password, firstName = "Mona", lastName = "Ali", acceptTerms = true });
         register.StatusCode.ShouldBe(HttpStatusCode.Created);
 
         // Can't sign in before confirming
@@ -71,11 +71,11 @@ public sealed class AuthEndpointsTests(FreeqyApiFactory factory)
         var (email, _) = await RegisterConfirmed();
 
         var duplicate = await _client.PostAsJsonAsync("/api/v1/auth/register",
-            new { email, userName = NewIdentity().UserName, password = Password, firstName = "A", lastName = "B" });
+            new { email, userName = NewIdentity().UserName, password = Password, firstName = "A", lastName = "B", acceptTerms = true });
         duplicate.StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
         var invalid = await _client.PostAsJsonAsync("/api/v1/auth/register",
-            new { email = "not-an-email", userName = "x", password = "weak", firstName = "", lastName = "" });
+            new { email = "not-an-email", userName = "x", password = "weak", firstName = "", lastName = "", acceptTerms = true });
         invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
         var body = await invalid.Content.ReadFromJsonAsync<JsonElement>();
@@ -83,6 +83,25 @@ public sealed class AuthEndpointsTests(FreeqyApiFactory factory)
         fields.ShouldContain("Email");
         fields.ShouldContain("Password");
         fields.ShouldContain("UserName");
+    }
+
+    [Fact]
+    public async Task Register_requires_accepting_the_terms()
+    {
+        var (email, userName) = NewIdentity();
+
+        var missing = await _client.PostAsJsonAsync("/api/v1/auth/register",
+            new { email, userName, password = Password, firstName = "Mona", lastName = "Ali" });
+        missing.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await ErrorCode(missing)).ShouldBe("User.TermsNotAccepted");
+
+        var declined = await _client.PostAsJsonAsync("/api/v1/auth/register",
+            new { email, userName, password = Password, firstName = "Mona", lastName = "Ali", acceptTerms = false });
+        declined.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await ErrorCode(declined)).ShouldBe("User.TermsNotAccepted");
+
+        // No account was created
+        factory.Emails.CountTo(email).ShouldBe(0);
     }
 
     [Fact]
@@ -146,7 +165,7 @@ public sealed class AuthEndpointsTests(FreeqyApiFactory factory)
     {
         var (email, userName) = NewIdentity();
         (await _client.PostAsJsonAsync("/api/v1/auth/register",
-                new { email, userName, password = Password, firstName = "Test", lastName = "User" }))
+                new { email, userName, password = Password, firstName = "Test", lastName = "User", acceptTerms = true }))
             .EnsureSuccessStatusCode();
         await ConfirmEmail(email);
         return (email, userName);

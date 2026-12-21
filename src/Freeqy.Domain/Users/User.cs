@@ -20,6 +20,12 @@ public sealed class User : IdentityUser<Guid>, IAuditable
     public const int MaxEducation = 10;
     public const int MaxCertificates = 30;
 
+    /// <summary>How long a deletion request waits before it runs; the user can cancel in that time.</summary>
+    public static readonly TimeSpan DeletionGracePeriod = TimeSpan.FromDays(14);
+
+    public const string DeletedFirstName = "Deleted";
+    public const string DeletedLastName = "user";
+
     private readonly List<RefreshToken> _refreshTokens = [];
     private readonly List<UserSkill> _skills = [];
     private readonly List<Education> _education = [];
@@ -67,6 +73,21 @@ public sealed class User : IdentityUser<Guid>, IAuditable
 
     /// <summary>When true, the public portfolio returns "not found" to everyone (the owner still reads their own).</summary>
     public bool IsPortfolioPrivate { get; private set; }
+
+    /// <summary>Set when the user asked to delete their account; the deletion runs at <see cref="DeletionScheduledFor"/>.</summary>
+    public DateTime? DeletionRequestedAt { get; private set; }
+
+    public DateTime? DeletionScheduledFor { get; private set; }
+
+    /// <summary>
+    /// Set once the account was deleted: the row stays as an anonymous "Deleted user" so messages, tasks and activity keep
+    /// their author, but every personal detail is gone and nobody can sign in.
+    /// </summary>
+    public DateTime? AccountDeletedAt { get; private set; }
+
+    public bool IsDeletionPending => DeletionScheduledFor is not null && AccountDeletedAt is null;
+
+    public bool IsDeleted => AccountDeletedAt is not null;
 
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
@@ -179,6 +200,80 @@ public sealed class User : IdentityUser<Guid>, IAuditable
     }
 
     public void SetPortfolioPrivate(bool isPrivate) => IsPortfolioPrivate = isPrivate;
+
+    /// <summary>Starts the grace period. Asking again keeps the first date.</summary>
+    public Result RequestDeletion(DateTime now)
+    {
+        if (IsDeleted)
+            return UserErrors.NotFound;
+
+        if (IsDeletionPending)
+            return Result.Success();
+
+        DeletionRequestedAt = now;
+        DeletionScheduledFor = now + DeletionGracePeriod;
+        return Result.Success();
+    }
+
+    public Result CancelDeletion()
+    {
+        if (!IsDeletionPending)
+            return UserErrors.DeletionNotRequested;
+
+        DeletionRequestedAt = null;
+        DeletionScheduledFor = null;
+        // New stamp: a deletion run that already loaded this row fails on save instead of deleting after the cancel
+        ConcurrencyStamp = Guid.NewGuid().ToString();
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Wipes the personal data on the row itself and makes it unusable: names become "Deleted user", the email, phone,
+    /// password and username are replaced, the profile sections, images and sessions are cleared, and the email is marked
+    /// unconfirmed so every public lookup and sign-in treats it as missing. Returns the storage keys of the photo and
+    /// banner to delete. The caller removes the data that lives in other tables and Identity's logins, claims and roles.
+    /// </summary>
+    public IReadOnlyList<string> Anonymize(DateTime now)
+    {
+        var keys = new[] { PhotoStorageKey, BannerStorageKey }.OfType<string>().ToList();
+
+        FirstName = DeletedFirstName;
+        LastName = DeletedLastName;
+        Summary = null;
+        Availability = UserAvailability.NotLookingForProjects;
+        TrackId = null;
+        (PhotoUrl, PhotoStorageKey, BannerPhotoUrl, BannerStorageKey) = (null, null, null, null);
+        IsStudent = false;
+        (University, Faculty, GraduationYear) = (null, null, null);
+        IsPortfolioPrivate = true;
+        BlockReason = null; // free text written by an admin; BlockedAt stays as the flag
+
+        var placeholder = $"deleted-{Id:N}";
+        UserName = placeholder;
+        NormalizedUserName = placeholder.ToUpperInvariant();
+        Email = null;
+        NormalizedEmail = null;
+        EmailConfirmed = false;
+        PhoneNumber = null;
+        PhoneNumberConfirmed = false;
+        PasswordHash = null;
+        TwoFactorEnabled = false;
+        SecurityStamp = Guid.NewGuid().ToString();
+        ConcurrencyStamp = Guid.NewGuid().ToString();
+        LockoutEnabled = true;
+        LockoutEnd = DateTimeOffset.MaxValue;
+
+        _skills.Clear();
+        _education.Clear();
+        _certificates.Clear();
+        _socialLinks.Clear();
+        RevokeAllRefreshTokens(now);
+        _refreshTokens.Clear();
+
+        DeletionScheduledFor ??= now;
+        AccountDeletedAt = now;
+        return keys;
+    }
 
     public RefreshToken AddRefreshToken(string tokenHash, DateTime expiresAt, DateTime now)
     {

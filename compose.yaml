@@ -1,3 +1,7 @@
+# Default: `docker compose up --build` starts the API and the database only.
+# Optional services (see docs/operations.md):
+#   docker compose --profile observability up -d seq   # Seq log server, UI on http://localhost:5341
+#   docker compose --profile backup up -d backup       # nightly BACKUP DATABASE, keeps BACKUP_RETENTION_DAYS days
 services:
   freeqy-api:
     build:
@@ -13,6 +17,14 @@ services:
       - App__FrontendUrl=${FRONTEND_URL:-http://localhost:5173}
       - Cors__AllowedOrigins__0=${FRONTEND_URL:-http://localhost:5173}
       - Database__MigrateOnStartup=true
+      # Observability (all optional, empty = off). With the observability profile use Seq__ServerUrl=http://seq:5341
+      - Seq__ServerUrl=${Seq__ServerUrl:-}
+      - Seq__ApiKey=${Seq__ApiKey:-}
+      - OpenTelemetry__OtlpEndpoint=${OpenTelemetry__OtlpEndpoint:-}
+      # Reverse proxy. Default false = only loopback proxies are trusted. To trust a specific
+      # proxy instead, add e.g. ForwardedHeaders__KnownProxies__0=10.0.0.5 or
+      # ForwardedHeaders__KnownNetworks__0=172.16.0.0/12 here (see docs/operations.md).
+      - ForwardedHeaders__TrustAll=${ForwardedHeaders__TrustAll:-false}
     depends_on:
       db:
         condition: service_healthy
@@ -31,6 +43,8 @@ services:
       - "127.0.0.1:1433:1433"
     volumes:
       - sql-data:/var/opt/mssql
+      # BACKUP DATABASE writes here (server-side path); shared with the backup service
+      - sql-backups:/var/opt/mssql/backup
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/1433' || exit 1"]
       interval: 10s
@@ -38,5 +52,51 @@ services:
       retries: 10
       start_period: 30s
 
+  # Optional: Seq log server. Set SEQ_ADMIN_PASSWORD in .env before the first start
+  # (Seq refuses to start without an admin password). UI bound to localhost only.
+  seq:
+    image: datalust/seq:latest
+    container_name: freeqy-seq
+    profiles: ["observability"]
+    environment:
+      - ACCEPT_EULA=Y
+      - SEQ_FIRSTRUN_ADMINPASSWORD=${SEQ_ADMIN_PASSWORD:-}
+    ports:
+      - "127.0.0.1:5341:80"
+    volumes:
+      - seq-data:/data
+    restart: unless-stopped
+
+  # Optional: nightly full backup with sqlcmd (same image as db, which ships /opt/mssql-tools18).
+  # Runs as root only to give the backup volume to the mssql user and to prune old files.
+  backup:
+    build:
+      context: ./docker/mssql-fts
+      dockerfile: Dockerfile
+    container_name: freeqy-backup
+    profiles: ["backup"]
+    user: root
+    entrypoint: ["bash", "/scripts/backup-loop.sh"]
+    environment:
+      - DB_HOST=db
+      - DB_PORT=1433
+      - DB_NAME=Freeqy
+      - DB_USER=sa
+      - DB_PASSWORD=${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}
+      - BACKUP_DIR=/var/opt/mssql/backup
+      - BACKUP_LOCAL_DIR=/var/opt/mssql/backup
+      - BACKUP_DIR_OWNER=10001:10001
+      - BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS:-7}
+      - BACKUP_TIME=${BACKUP_TIME:-02:00}
+    volumes:
+      - ./scripts:/scripts:ro
+      - sql-backups:/var/opt/mssql/backup
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   sql-data:
+  sql-backups:
+  seq-data:

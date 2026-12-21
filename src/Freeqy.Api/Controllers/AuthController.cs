@@ -21,7 +21,7 @@ public sealed class AuthController(ISender sender) : ApiController
     [HttpPost("register")]
     [ProducesResponseType<RegisterResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Register(RegisterCommand command, CancellationToken cancellationToken) =>
-        Match(await sender.Send(command, cancellationToken),
+        Match(await sender.Send(command with { IpAddress = HttpContext.Connection.RemoteIpAddress?.ToString() }, cancellationToken),
             userId => StatusCode(StatusCodes.Status201Created, new RegisterResponse(userId)));
 
     [HttpPost("confirm-email")]

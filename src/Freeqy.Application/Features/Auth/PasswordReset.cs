@@ -6,6 +6,7 @@ using Freeqy.Domain.Common;
 using Freeqy.Domain.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Freeqy.Application.Features.Auth;
 
@@ -53,7 +54,9 @@ internal sealed class ResetPasswordCommandValidator : AbstractValidator<ResetPas
 public sealed class ResetPasswordCommandHandler(
     UserManager<User> userManager,
     IApplicationDbContext dbContext,
-    TimeProvider timeProvider) : ICommandHandler<ResetPasswordCommand>
+    IEmailService emailService,
+    TimeProvider timeProvider,
+    ILogger<ResetPasswordCommandHandler> logger) : ICommandHandler<ResetPasswordCommand>
 {
     public async ValueTask<Result> Handle(ResetPasswordCommand command, CancellationToken cancellationToken)
     {
@@ -78,6 +81,16 @@ public sealed class ResetPasswordCommandHandler(
         await dbContext.RefreshTokens
             .Where(t => t.UserId == user.Id && t.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), cancellationToken);
+
+        // An email failure never fails the reset
+        try
+        {
+            await emailService.SendPasswordChangedAsync(user, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not send the password-changed email to user {UserId}", user.Id);
+        }
 
         return Result.Success();
     }

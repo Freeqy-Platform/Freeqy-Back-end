@@ -4,6 +4,7 @@ using Freeqy.Domain.Catalog;
 using Freeqy.Domain.Endorsements;
 using Freeqy.Domain.Files;
 using Freeqy.Domain.Kanban;
+using Freeqy.Domain.Legal;
 using Freeqy.Domain.Meetings;
 using Freeqy.Domain.Milestones;
 using Freeqy.Domain.Moderation;
@@ -85,6 +86,17 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
 
     public DbSet<Report> Reports => Set<Report>();
     public DbSet<UserBlock> UserBlocks => Set<UserBlock>();
+
+    public DbSet<LegalDocument> LegalDocuments => Set<LegalDocument>();
+    public DbSet<LegalAcceptance> LegalAcceptances => Set<LegalAcceptance>();
+
+    public Task ExecuteInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken = default) =>
+        Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
+        {
+            await using var transaction = await Database.BeginTransactionAsync(ct);
+            await work(ct);
+            await transaction.CommitAsync(ct);
+        }, cancellationToken);
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

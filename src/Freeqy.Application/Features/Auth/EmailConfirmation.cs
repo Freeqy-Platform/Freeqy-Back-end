@@ -4,6 +4,7 @@ using Freeqy.Application.Abstractions.Messaging;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Users;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging;
 
 namespace Freeqy.Application.Features.Auth;
 
@@ -18,7 +19,11 @@ internal sealed class ConfirmEmailCommandValidator : AbstractValidator<ConfirmEm
     }
 }
 
-public sealed class ConfirmEmailCommandHandler(UserManager<User> userManager) : ICommandHandler<ConfirmEmailCommand>
+/// <summary>Confirms the email; the first (and only) successful confirmation sends the welcome email.</summary>
+public sealed class ConfirmEmailCommandHandler(
+    UserManager<User> userManager,
+    IEmailService emailService,
+    ILogger<ConfirmEmailCommandHandler> logger) : ICommandHandler<ConfirmEmailCommand>
 {
     public async ValueTask<Result> Handle(ConfirmEmailCommand command, CancellationToken cancellationToken)
     {
@@ -34,7 +39,20 @@ public sealed class ConfirmEmailCommandHandler(UserManager<User> userManager) : 
             return UserErrors.InvalidToken;
 
         var result = await userManager.ConfirmEmailAsync(user, token);
-        return result.Succeeded ? Result.Success() : UserErrors.InvalidToken;
+        if (!result.Succeeded)
+            return UserErrors.InvalidToken;
+
+        // An email failure never fails the confirmation
+        try
+        {
+            await emailService.SendWelcomeAsync(user, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not send the welcome email to user {UserId}", user.Id);
+        }
+
+        return Result.Success();
     }
 }
 

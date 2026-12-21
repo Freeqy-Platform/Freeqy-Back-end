@@ -134,6 +134,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                     BlockedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
                     BlockReason = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true),
                     IsPortfolioPrivate = table.Column<bool>(type: "bit", nullable: false),
+                    DeletionRequestedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    DeletionScheduledFor = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    AccountDeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
                     CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
                     UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
                     UserName = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: true),
@@ -245,6 +248,30 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                         principalTable: "Users",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "LegalDocuments",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Type = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+                    Version = table.Column<int>(type: "int", nullable: false),
+                    Title = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                    Content = table.Column<string>(type: "nvarchar(max)", maxLength: 100000, nullable: true),
+                    Url = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
+                    ChangeSummary = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: true),
+                    PublishedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    PublishedById = table.Column<Guid>(type: "uniqueidentifier", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_LegalDocuments", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_LegalDocuments_Users_PublishedById",
+                        column: x => x.PublishedById,
+                        principalTable: "Users",
+                        principalColumn: "Id");
                 });
 
             migrationBuilder.CreateTable(
@@ -577,6 +604,34 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                     table.PrimaryKey("PK_UserSocialLinks", x => x.Id);
                     table.ForeignKey(
                         name: "FK_UserSocialLinks_Users_UserId",
+                        column: x => x.UserId,
+                        principalTable: "Users",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "LegalAcceptances",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    UserId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    DocumentId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Type = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+                    Version = table.Column<int>(type: "int", nullable: false),
+                    AcceptedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    IpAddress = table.Column<string>(type: "nvarchar(45)", maxLength: 45, nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_LegalAcceptances", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_LegalAcceptances_LegalDocuments_DocumentId",
+                        column: x => x.DocumentId,
+                        principalTable: "LegalDocuments",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_LegalAcceptances_Users_UserId",
                         column: x => x.UserId,
                         principalTable: "Users",
                         principalColumn: "Id",
@@ -1690,6 +1745,33 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 column: "RespondedById");
 
             migrationBuilder.CreateIndex(
+                name: "IX_LegalAcceptances_DocumentId",
+                table: "LegalAcceptances",
+                column: "DocumentId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_LegalAcceptances_UserId_DocumentId",
+                table: "LegalAcceptances",
+                columns: new[] { "UserId", "DocumentId" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_LegalAcceptances_UserId_Type_Version",
+                table: "LegalAcceptances",
+                columns: new[] { "UserId", "Type", "Version" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_LegalDocuments_PublishedById",
+                table: "LegalDocuments",
+                column: "PublishedById");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_LegalDocuments_Type_Version",
+                table: "LegalDocuments",
+                columns: new[] { "Type", "Version" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
                 name: "IX_MeetingAttendees_MeetingId_UserId",
                 table: "MeetingAttendees",
                 columns: new[] { "MeetingId", "UserId" },
@@ -2187,6 +2269,12 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
                 column: "NormalizedEmail");
 
             migrationBuilder.CreateIndex(
+                name: "IX_Users_DeletionScheduledFor",
+                table: "Users",
+                column: "DeletionScheduledFor",
+                filter: "[DeletionScheduledFor] IS NOT NULL AND [AccountDeletedAt] IS NULL");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Users_EmailConfirmed_BlockedAt_Availability",
                 table: "Users",
                 columns: new[] { "EmailConfirmed", "BlockedAt", "Availability" });
@@ -2253,6 +2341,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
 
             migrationBuilder.DropTable(
                 name: "JoinRequests");
+
+            migrationBuilder.DropTable(
+                name: "LegalAcceptances");
 
             migrationBuilder.DropTable(
                 name: "MeetingAttendees");
@@ -2349,6 +2440,9 @@ namespace Freeqy.Infrastructure.Persistence.Migrations
 
             migrationBuilder.DropTable(
                 name: "Endorsements");
+
+            migrationBuilder.DropTable(
+                name: "LegalDocuments");
 
             migrationBuilder.DropTable(
                 name: "Meetings");

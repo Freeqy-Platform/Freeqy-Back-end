@@ -347,7 +347,7 @@ internal static class MilestonesScenario
         var anonymous = factory.CreateClient();
         var userName = "prof_" + Guid.NewGuid().ToString("N")[..10];
         (await anonymous.PostAsJsonAsync("/api/v1/auth/register",
-            new { email, userName, password = TestAccounts.Password, firstName = "Prof", lastName = "Essor" })).EnsureSuccessStatusCode();
+            new { email, userName, password = TestAccounts.Password, firstName = "Prof", lastName = "Essor", acceptTerms = true })).EnsureSuccessStatusCode();
 
         var (userId, code) = factory.Emails.Last(email, "confirm").ReadLink();
         (await anonymous.PostAsJsonAsync("/api/v1/auth/confirm-email", new { userId, code })).StatusCode.ShouldBe(HttpStatusCode.NoContent);

@@ -1,12 +1,14 @@
 using FluentValidation;
 using Freeqy.Application.Abstractions.Authentication;
 using Freeqy.Application.Abstractions.Data;
+using Freeqy.Application.Abstractions.Email;
 using Freeqy.Application.Abstractions.Messaging;
 using Freeqy.Application.Features.Auth;
 using Freeqy.Domain.Common;
 using Freeqy.Domain.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Freeqy.Application.Features.Users;
 
@@ -60,7 +62,9 @@ public sealed class ChangePasswordCommandHandler(
     UserManager<User> userManager,
     IApplicationDbContext db,
     ICurrentUser currentUser,
-    TimeProvider timeProvider) : ICommandHandler<ChangePasswordCommand>
+    IEmailService emailService,
+    TimeProvider timeProvider,
+    ILogger<ChangePasswordCommandHandler> logger) : ICommandHandler<ChangePasswordCommand>
 {
     public async ValueTask<Result> Handle(ChangePasswordCommand command, CancellationToken cancellationToken)
     {
@@ -80,6 +84,16 @@ public sealed class ChangePasswordCommandHandler(
         await db.RefreshTokens
             .Where(t => t.UserId == user.Id && t.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), cancellationToken);
+
+        // An email failure never fails the change
+        try
+        {
+            await emailService.SendPasswordChangedAsync(user, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not send the password-changed email to user {UserId}", user.Id);
+        }
 
         return Result.Success();
     }
